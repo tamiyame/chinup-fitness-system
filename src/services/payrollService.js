@@ -73,9 +73,9 @@ const groupSessionsStmt = db.prepare(`
   ORDER BY s.coach_id ASC, s.start_at ASC
 `);
 
-/** 全教練當期薪資彙總＋逐堂明細。教練清單：啟用者全列（含0堂）；停用者僅期內有資料時列出。 */
-export function computePayroll({ period } = {}) {
-  const p = period || defaultPeriod();
+/** 逐教練算好 pct／salary／total（不過濾，全部教練）。「還沒上」以傳入的 now 判斷。 */
+function payrollRows(period, now) {
+  const p = period || defaultPeriod(now);
   const { lo, hi, displayStart, displayEnd } = periodRange(p);
   const settings = {
     threshold: intSetting('payroll_tier_threshold', 40),
@@ -83,7 +83,6 @@ export function computePayroll({ period } = {}) {
     pctHigh: intSetting('payroll_pct_high', 60),
     groupPct: intSetting('payroll_group_pct', 50),
   };
-  const now = nowLocal();
 
   const byCoach = new Map(coachesStmt.all().map((c) => [c.id, {
     coachId: c.id, displayName: c.display_name, isActive: c.is_active,
@@ -128,7 +127,7 @@ export function computePayroll({ period } = {}) {
     c.shift.details = s.details;
   }
 
-  const coaches = [];
+  const rows = [];
   for (const c of byCoach.values()) {
     const o = c.oneOnOne;
     o.pct = o.sessions > settings.threshold ? settings.pctHigh : settings.pctLow;
@@ -136,6 +135,17 @@ export function computePayroll({ period } = {}) {
     c.group.salary = Math.round(c.group.revenue * settings.groupPct / 100);
     c.shift.salary = c.shift.rate != null ? Math.round(c.shift.hours * c.shift.rate) : 0;
     c.total = o.salary + c.group.salary + c.shift.salary;
+    rows.push(c);
+  }
+  return { period: p, range: { start: displayStart, end: displayEnd }, settings, rows };
+}
+
+/** 全教練當期薪資彙總＋逐堂明細。教練清單：啟用者全列（含0堂）；停用者僅期內有資料時列出。 */
+export function computePayroll({ period } = {}) {
+  const { period: p, range, settings, rows } = payrollRows(period, nowLocal());
+  const coaches = [];
+  for (const c of rows) {
+    const o = c.oneOnOne;
     if (c.isActive || o.sessions > 0 || c.group.details.length > 0 || c.shift.details.length > 0) coaches.push(c);
   }
 
@@ -151,5 +161,40 @@ export function computePayroll({ period } = {}) {
     total: t.total + c.total,
   }), { oneOnOneSessions: 0, oneOnOneRevenue: 0, oneOnOneSalary: 0, groupHeadcount: 0, groupRevenue: 0, groupSalary: 0, shiftHours: 0, shiftSalary: 0, total: 0 });
 
-  return { period: p, range: { start: displayStart, end: displayEnd }, settings, coaches, totals };
+  return { period: p, range, settings, coaches, totals };
+}
+
+/** 一對一升階進度：過門檻（sessions > threshold）後整月改用較高抽成。 */
+export function tierProgress({ sessions, future, revenue, salary }, { threshold, pctLow, pctHigh }) {
+  const applies = pctHigh > pctLow;
+  const reached = sessions > threshold;
+  const target = threshold + 1;
+  return {
+    applies, reached, target,
+    done: sessions - future, booked: future,
+    remaining: reached ? 0 : target - sessions,
+    nextPct: pctHigh,
+    gain: applies && !reached ? Math.round(revenue * pctHigh / 100) - salary : 0,
+  };
+}
+
+/** 單一教練當期薪資＋門檻進度（駐場明細只留五欄；不含他人與全店合計）。 */
+export function computeCoachPayroll({ coachId, period, now = nowLocal() }) {
+  const { period: p, range, settings, rows } = payrollRows(period, now);
+  const row = rows.find((c) => c.coachId === coachId);
+  if (!row) throw new ApiError(404, 'coach_not_found');
+  const coach = {
+    ...row,
+    shift: {
+      ...row.shift,
+      details: row.shift.details.map((d) => ({
+        workDate: d.workDate, startTime: d.startTime, endTime: d.endTime, hours: d.hours, source: d.source,
+      })),
+    },
+  };
+  const o = coach.oneOnOne;
+  return {
+    period: p, range, currentPeriod: defaultPeriod(now), ended: now.slice(0, 10) > range.end,
+    settings, coach, tier: tierProgress(o, settings),
+  };
 }

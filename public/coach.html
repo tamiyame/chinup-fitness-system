@@ -44,7 +44,7 @@ body { visibility: hidden; }
   background:var(--warn-bg); color:var(--warn-fg);
 }
 
-/* ---------- 分頁 Tab（登錄預約 / 我的預約 / 可預約時段 / 個人資料）— 與 admin #admin-tabs 同款 ---------- */
+/* ---------- 分頁 Tab（登錄預約 / 我的預約 / 可預約時段 / 個人資料 / 薪資預估）— 與 admin #admin-tabs 同款 ---------- */
 .tab{
   font-family:"Archivo","Noto Sans TC",sans-serif;
   font-weight:800; font-size:12px; letter-spacing:.08em; text-transform:uppercase;
@@ -181,6 +181,95 @@ body { visibility: hidden; }
 .bk-sess-when{ font-family:"Archivo",sans-serif; font-weight:700; font-size:13px; font-variant-numeric:tabular-nums; letter-spacing:.02em; color:var(--ink-strong, #0f172a); display:flex; align-items:center; gap:9px; flex-wrap:wrap; }
 .bk-cancel{ font-family:"Archivo",sans-serif; font-weight:700; font-size:10.5px; letter-spacing:.05em; text-transform:uppercase; color:var(--err-fg); border:1px solid var(--line); border-radius:7px; padding:5px 10px; background:#fff; white-space:nowrap; min-height:32px; }
 .bk-cancel:hover{ border-color:var(--err-fg); }
+
+/* ── 薪資預估：期別列 → 應發大數字 → 一對一／團課／駐場三列（可開明細）；一對一列下固定有門檻進度條 ── */
+.pe{ color:var(--ink); }
+.pe-label{ font-family:"Archivo","Noto Sans TC",sans-serif; font-weight:700; font-size:11px; letter-spacing:.16em; color:var(--ink-soft); }
+.pe-period{ display:flex; align-items:center; justify-content:space-between; gap:12px 16px; flex-wrap:wrap; padding-bottom:14px; border-bottom:1px solid var(--line); }
+.pe-period-when{ display:flex; align-items:baseline; gap:4px 10px; flex-wrap:wrap; }
+.pe-period-name{ font-family:"Noto Sans TC",sans-serif; font-weight:900; font-size:17px; letter-spacing:-.01em; }
+.pe-period-range{ font-family:"Archivo",sans-serif; font-weight:700; font-size:13px; font-variant-numeric:tabular-nums; letter-spacing:.02em; color:var(--ink-soft); }
+.pe-nav{ display:flex; }
+.pe-nav button{ font-family:"Archivo","Noto Sans TC",sans-serif; font-weight:700; font-size:12px; letter-spacing:.06em; color:var(--ink-soft); background:var(--surface); border:1px solid var(--line); padding:0 13px; min-height:36px; margin-left:-1px; white-space:nowrap; }
+.pe-nav button:first-child{ margin-left:0; }
+.pe-nav button:hover{ color:var(--ink); }
+.pe-nav button.is-current{ color:var(--brand-700); }
+/* 應發大數字：這頁唯一的錨點 */
+.pe-hero{ padding:22px 0; }
+.pe-total{ font-family:"Archivo",sans-serif; font-weight:900; font-size:40px; line-height:1; letter-spacing:-.03em; font-variant-numeric:tabular-nums; margin-top:10px; }
+.pe-total small{ font-size:17px; font-weight:800; letter-spacing:0; margin-right:6px; color:var(--ink-soft); }
+.pe-hero-note{ margin-top:10px; font-size:13px; color:var(--ink-soft); text-wrap:pretty; }
+/* 三列：0 筆的列是 div（不能點、沒有箭頭），其餘是按鈕 */
+.pe-rows{ border-top:1px solid var(--ink); }
+.pe-row{ border-bottom:1px solid var(--line); }
+.pe-row-head{ display:grid; grid-template-columns:72px minmax(0,1fr) auto 14px; align-items:center; gap:16px; width:100%; text-align:left; padding:14px 0; min-height:54px; }
+.pe-row-name{ font-family:"Noto Sans TC",sans-serif; font-weight:900; font-size:15.5px; }
+.pe-row-meta{ font-size:13px; color:var(--ink-soft); }
+.pe-row-meta b{ font-family:"Archivo",sans-serif; font-weight:800; font-variant-numeric:tabular-nums; color:var(--ink); }
+.pe-row-meta .pe-st{ margin-left:10px; }
+.pe-row-amt{ font-family:"Archivo",sans-serif; font-weight:800; font-size:17px; font-variant-numeric:tabular-nums; }
+.pe-chev{ color:var(--ink-soft); flex:none; transition:transform .15s ease; }
+button.pe-row-head:hover .pe-chev{ color:var(--ink); }
+.pe-row.is-open .pe-chev{ transform:rotate(90deg); }
+/* 門檻進度條：已上＝實心、已排＝斜紋、還差＝空；方角、高 10px */
+.pe-tier{ padding:0 30px 16px 88px; }
+.pe-track{ display:flex; height:10px; background:var(--neutral-bg); }
+.pe-track-done{ background:var(--brand-600); }
+.pe-track-booked{ background:repeating-linear-gradient(135deg, var(--brand-600) 0 2px, var(--brand-100) 2px 6px); }
+.pe-legend{ display:flex; gap:6px 16px; flex-wrap:wrap; margin-top:8px; font-size:12px; color:var(--ink-soft); }
+.pe-legend span{ display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+.pe-legend b{ font-family:"Archivo",sans-serif; font-weight:800; font-variant-numeric:tabular-nums; color:var(--ink); }
+.pe-legend i{ width:10px; height:10px; flex:none; }
+.pe-legend i.pe-sw-done{ background:var(--brand-600); }
+.pe-legend i.pe-sw-booked{ background:repeating-linear-gradient(135deg, var(--brand-600) 0 2px, var(--brand-100) 2px 6px); }
+.pe-legend i.pe-sw-left{ background:var(--neutral-bg); border:1px solid var(--neutral-line); }
+.pe-legend .pe-legend-goal{ margin-left:auto; }
+.pe-tier-text{ margin-top:12px; font-size:14px; line-height:1.55; color:var(--ink-soft); text-wrap:pretty; }
+.pe-tier-text b{ font-family:"Archivo","Noto Sans TC",sans-serif; font-weight:800; font-variant-numeric:tabular-nums; color:var(--ink); }
+.pe-tier-text b.up{ color:var(--brand-700); }
+/* 逐筆明細 */
+.pe-detail{ padding:0 30px 4px 88px; }
+.pe-list{ border-top:1px solid var(--line); }
+.pe-li{ display:grid; grid-template-columns:minmax(140px,max-content) minmax(0,1fr) 56px 88px; align-items:center; gap:12px; padding:9px 0; border-bottom:1px solid var(--line); font-size:14px; }
+.pe-li:last-child{ border-bottom:0; } /* 列表最後一筆不畫底線，避免跟下一列的線疊成兩條；後面有「顯示全部」時照畫 */
+.pe-li-when{ font-family:"Archivo",sans-serif; font-weight:700; font-size:13px; font-variant-numeric:tabular-nums; letter-spacing:.02em; white-space:nowrap; }
+.pe-li-when i{ font-style:normal; font-family:"Noto Sans TC",sans-serif; font-weight:500; font-size:12px; color:var(--ink-soft); margin:0 5px 0 3px; }
+.pe-li-who{ min-width:0; display:flex; align-items:center; gap:4px 8px; flex-wrap:wrap; font-weight:700; }
+.pe-li-src{ font-size:12px; font-weight:500; color:var(--ink-soft); }
+.pe-li-amt{ text-align:right; font-family:"Archivo",sans-serif; font-weight:700; font-variant-numeric:tabular-nums; }
+.pe-st{ display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:700; letter-spacing:.03em; white-space:nowrap; color:var(--ink-soft); }
+.pe-st::before{ content:""; width:6px; height:6px; background:currentColor; flex:none; }
+.pe-st.is-booked{ color:var(--brand-700); }
+.pe-st.is-warn{ color:var(--warn-fg); }
+.pe-st.is-warn::before{ transform:rotate(45deg); }
+.pe-more{ display:block; width:100%; text-align:center; padding:12px 0; min-height:44px; font-size:12.5px; font-weight:700; color:var(--brand-700); }
+.pe-foot{ margin-top:18px; font-size:12.5px; line-height:1.6; color:var(--ink-soft); text-wrap:pretty; }
+@media (max-width:560px){
+  .pe-nav{ width:100%; }
+  .pe-nav button{ flex:1; min-height:40px; }
+  .pe-total{ font-size:36px; }
+  .pe-row-head{ grid-template-columns:minmax(0,1fr) auto 14px; gap:3px 12px; padding:12px 0; }
+  .pe-row-name{ grid-column:1; grid-row:1; }
+  .pe-row-amt{ grid-column:2; grid-row:1; }
+  .pe-chev{ grid-column:3; grid-row:1 / span 2; }
+  .pe-row-meta{ grid-column:1 / span 2; grid-row:2; font-size:12.5px; }
+  .pe-tier{ padding:0 0 14px; }
+  .pe-detail{ padding:0 0 4px; }
+  .pe-legend .pe-legend-goal{ margin-left:0; }
+  .pe-li{ grid-template-columns:minmax(0,1fr) auto; gap:3px 12px; padding:10px 0; }
+  .pe-li-when{ grid-column:1; grid-row:1; }
+  .pe-li-amt{ grid-column:2; grid-row:1; }
+  .pe-li-who{ grid-column:1; grid-row:2; font-weight:600; }
+  .pe-st{ grid-column:2; grid-row:2; justify-self:end; }
+}
+/* 手機：五個頁籤擠進一列、不換行 */
+@media (max-width:480px){
+  #coach-tabs{ gap:0; }
+  .tab{ flex:1 0 auto; white-space:nowrap; padding-left:6px; padding-right:6px; letter-spacing:.02em; }
+}
+@media (max-width:374px){
+  .tab{ padding-left:4px; padding-right:4px; letter-spacing:0; }
+}
 </style>
 </head>
 <body>
@@ -225,17 +314,19 @@ body { visibility: hidden; }
     <select id="coach-picker" class="border rounded p-2 text-sm hidden" style="width:auto;"></select>
   </div>
 
-  <div class="flex gap-2 border-b mb-4 overflow-x-auto">
+  <div id="coach-tabs" class="flex gap-2 border-b mb-4 overflow-x-auto">
     <button data-tab="register" class="tab tab-active">登錄預約</button>
     <button data-tab="bookings" class="tab">我的預約</button>
     <button data-tab="availability" class="tab">可預約時段</button>
     <button data-tab="profile" class="tab">個人資料</button>
+    <button data-tab="payroll" class="tab">薪資預估</button>
   </div>
 
   <section id="tab-register" class="tab-panel"></section>
   <section id="tab-bookings" class="tab-panel hidden"></section>
   <section id="tab-availability" class="tab-panel hidden"></section>
   <section id="tab-profile" class="tab-panel hidden"></section>
+  <section id="tab-payroll" class="tab-panel hidden"></section>
 </main>
 
 <div id="toast" class="toast"></div>
