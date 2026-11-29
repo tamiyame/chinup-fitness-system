@@ -1,5 +1,6 @@
 import { api, fmtDate, dow, toast, getUser, escapeHtml, renderAuthBar } from './app.js';
 import { mountPlanPicker, packageFields } from './package-plan-picker.js';
+import { shiftPeriod, periodLabel, heroView, tierView, rowsView, detailItems, DETAIL_PAGE, moreLabel, FOOT_NOTE } from './coach-payroll-view.js';
 
 const $ = (id) => document.getElementById(id);
 const DOW_LABELS = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
@@ -146,6 +147,7 @@ async function onCoachChange() {
   const v = $('coach-picker').value;
   selectedCoachId = v ? Number(v) : null;
   expandedMembers.clear(); // 換教練重新開始
+  resetPayroll();
   me = (selectedCoachId == null) ? null : await api(`/api/coach/me${coachQuery()}`);
   refreshPendingBanner();
   switchTab('bookings'); // 切回第一個分頁並重渲染
@@ -158,6 +160,7 @@ function switchTab(name) {
   if (name === 'availability') renderAvailability();
   if (name === 'profile') renderProfile();
   if (name === 'register') renderRegister();
+  if (name === 'payroll') renderPayroll();
   // 登錄分頁用自己的「全部教練」選擇器；隱藏共用下拉避免混淆。共用下拉只給管理者 →
   // 非管理者完全不碰（否則 toggle(class,false) 會把本該隱藏的空下拉顯示出來）。
   const sharedPicker = $('coach-picker');
@@ -512,6 +515,160 @@ async function renderProfile() {
 }
 
 function escapeAttr(s) { return escapeHtml(s); }
+
+// ===== 薪資預估：教練看自己這一期的應發與升階門檻 =====
+// 字串與數字全部來自 coach-payroll-view.js；這裡只管讀取、狀態與畫 HTML。
+let pePeriod = null;         // null＝本期；否則 'YYYY-MM'
+const peOpen = new Set();    // 展開中的列（oneOnOne／group／shift）
+const peShowAll = new Set(); // 已按「顯示全部」的列
+let peSeq = 0;               // 請求序號：較舊的回應晚到就丟掉
+let peData = null;           // 畫面上這一期的資料；開合列、顯示全部都從這裡重畫，不重打 API
+const PE_LOADING = '<p class="text-slate-500">載入中…</p>';
+const PE_FAILED = '<p class="text-slate-500">讀取失敗，請重新整理再試一次</p>';
+const PE_CHEV = '<svg class="pe-chev" aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 2.5 9.5 7 5 11.5"/></svg>';
+
+// 換教練：回到本期、收起全部列，還在路上的回應作廢
+function resetPayroll() {
+  pePeriod = null; peOpen.clear(); peShowAll.clear(); peData = null; peSeq++;
+}
+
+function payrollUrl() {
+  const q = new URLSearchParams();
+  if (pePeriod) q.set('period', pePeriod);
+  if (isAdmin && selectedCoachId != null) q.set('coachId', String(selectedCoachId));
+  const s = q.toString();
+  return `/api/coach/me/payroll${s ? `?${s}` : ''}`;
+}
+
+async function renderPayroll() {
+  const panel = $('tab-payroll');
+  const seq = ++peSeq;
+  if (needsCoachSelection()) { panel.innerHTML = PICK_PROMPT; return; }
+  // 換期別時期別列留著（按鈕照樣能按），只把下面換成載入中；第一次進來整塊載入中
+  const body = peData && panel.querySelector('.pe-body');
+  if (body) body.innerHTML = PE_LOADING; else panel.innerHTML = PE_LOADING;
+  let data;
+  try {
+    data = await api(payrollUrl());
+  } catch {
+    if (seq !== peSeq) return;
+    peData = null;
+    panel.innerHTML = PE_FAILED;
+    return;
+  }
+  if (seq !== peSeq) return;
+  peData = data;
+  drawPayroll();
+}
+
+function drawPayroll() {
+  const panel = $('tab-payroll');
+  const p = periodLabel(peData);
+  const navFocus = document.activeElement?.closest?.('#tab-payroll [data-pe-nav]')?.dataset.peNav;
+  panel.innerHTML = `
+    <div class="pe">
+      <div class="pe-period">
+        <div class="pe-period-when">
+          <span class="pe-period-name">${escapeHtml(p.name)}</span>
+          <span class="pe-period-range">${escapeHtml(p.range)}</span>
+        </div>
+        <div class="pe-nav">
+          <button type="button" data-pe-nav="-1"><span aria-hidden="true">◀&#xFE0E;</span> 上一期</button>
+          <button type="button" data-pe-nav="0"${p.isCurrent ? ' class="is-current"' : ''}>本期</button>
+          <button type="button" data-pe-nav="1">下一期 <span aria-hidden="true">▶&#xFE0E;</span></button>
+        </div>
+      </div>
+      <div class="pe-body">${payrollBodyHtml(peData)}</div>
+    </div>`;
+  panel.querySelector('.pe').addEventListener('click', onPayrollClick);
+  if (navFocus) panel.querySelector(`[data-pe-nav="${navFocus}"]`)?.focus();
+}
+
+// 段落 [{ t, b?, up? }] → HTML：b 粗體、b＋up 升階強調，文字一律跳脫
+const peSegs = (segs) => segs.map((s) => (s.b ? `<b${s.up ? ' class="up"' : ''}>${escapeHtml(s.t)}</b>` : escapeHtml(s.t))).join('');
+
+function payrollBodyHtml(d) {
+  const h = heroView(d);
+  return `
+    <div class="pe-hero">
+      <div class="pe-label">${escapeHtml(h.label)}</div>
+      <div class="pe-total"><small>NT$</small>${escapeHtml(h.amount)}</div>
+      ${h.note ? `<p class="pe-hero-note">${escapeHtml(h.note)}</p>` : ''}
+    </div>
+    <div class="pe-rows">${rowsView(d).map((r) => payrollRowHtml(d, r)).join('')}</div>
+    <p class="pe-foot">${escapeHtml(FOOT_NOTE)}</p>`;
+}
+
+function payrollRowHtml(d, r) {
+  const open = r.count > 0 && peOpen.has(r.key);
+  const cells = `
+    <span class="pe-row-name">${escapeHtml(r.name)}</span>
+    <span class="pe-row-meta">${peSegs(r.meta)}${r.warn ? `<span class="pe-st is-warn">${escapeHtml(r.warn)}</span>` : ''}</span>
+    <span class="pe-row-amt">${escapeHtml(r.amount)}</span>`;
+  const head = r.count > 0
+    ? `<button type="button" class="pe-row-head" data-pe-row="${r.key}" aria-expanded="${open}">${cells}${PE_CHEV}</button>`
+    : `<div class="pe-row-head">${cells}</div>`;
+  const tier = r.key === 'oneOnOne' ? payrollTierHtml(d) : '';
+  return `<div class="pe-row${open ? ' is-open' : ''}">${head}${tier}${open ? payrollDetailHtml(d, r.key) : ''}</div>`;
+}
+
+function payrollTierHtml(d) {
+  const t = tierView(d);
+  if (!t) return '';
+  const aria = t.legend.map((l) => `${l.label} ${l.value}`).join('、') + (t.goal ? `，${t.goal}` : '');
+  return `
+    <div class="pe-tier">
+      <div class="pe-track" role="img" aria-label="${escapeHtml(aria)}">
+        <span class="pe-track-done" style="width:${Number(t.doneWidth)}%"></span>
+        <span class="pe-track-booked" style="width:${Number(t.bookedWidth)}%"></span>
+      </div>
+      <div class="pe-legend">
+        ${t.legend.map((l) => `<span><i class="pe-sw-${l.kind}"></i>${escapeHtml(l.label)} <b>${escapeHtml(String(l.value))}</b></span>`).join('')}
+        ${t.goal ? `<span class="pe-legend-goal">${escapeHtml(t.goal)}</span>` : ''}
+      </div>
+      <p class="pe-tier-text">${peSegs(t.text)}</p>
+    </div>`;
+}
+
+function payrollDetailHtml(d, key) {
+  const items = detailItems(d, key);
+  const shown = peShowAll.has(key) ? items : items.slice(0, DETAIL_PAGE);
+  const more = items.length > shown.length
+    ? `<button type="button" class="pe-more" data-pe-more="${key}">${escapeHtml(moreLabel(key, items.length))}</button>`
+    : '';
+  return `<div class="pe-detail"><div class="pe-list">${shown.map(payrollItemHtml).join('')}${more}</div></div>`;
+}
+
+function payrollItemHtml(it) {
+  const st = it.status ? `<span class="pe-st${it.status.booked ? ' is-booked' : ''}">${escapeHtml(it.status.label)}</span>` : '<span></span>';
+  const tag = it.tag ? ` <span class="nk-tag">${escapeHtml(it.tag)}</span>` : '';
+  return `<div class="pe-li">
+    <span class="pe-li-when">${escapeHtml(it.when)}<i>${escapeHtml(it.dow)}</i>${escapeHtml(it.time)}</span>
+    <span class="pe-li-who">${escapeHtml(it.title)}${tag}<span class="pe-li-src">${escapeHtml(it.sub)}</span></span>
+    ${st}
+    <span class="pe-li-amt">${escapeHtml(it.amount)}</span>
+  </div>`;
+}
+
+function onPayrollClick(e) {
+  const nav = e.target.closest('[data-pe-nav]');
+  if (nav) {
+    const step = Number(nav.dataset.peNav);
+    // 以「正在看（或正在讀）的那一期」為準往前後推；本期＝null
+    pePeriod = step === 0 ? null : shiftPeriod(pePeriod ?? peData.currentPeriod, step);
+    peOpen.clear(); peShowAll.clear();
+    renderPayroll();
+    return;
+  }
+  const head = e.target.closest('button[data-pe-row]');
+  const more = e.target.closest('button[data-pe-more]');
+  const key = head?.dataset.peRow || more?.dataset.peMore;
+  if (!key || !peData) return;
+  if (head) { if (peOpen.has(key)) peOpen.delete(key); else peOpen.add(key); } else peShowAll.add(key);
+  const panel = $('tab-payroll');
+  panel.querySelector('.pe-body').innerHTML = payrollBodyHtml(peData);
+  panel.querySelector(`[data-pe-row="${key}"]`)?.focus();
+}
 
 // 登錄預約：週曆狀態
 let regWeekOffset = 0; // 0=本週
