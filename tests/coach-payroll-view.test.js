@@ -63,6 +63,15 @@ expect('tierView：已結束沒過門檻', () => {
   const withBooked = clone(endedLow); withBooked.tier.booked = 2;
   assert.deepEqual(cv.tierView(withBooked).legend.map((l) => l.label), ['已上', '已排']);
 });
+expect('tierView：已結束且過了門檻', () => {
+  const x = clone(reached);
+  x.ended = true;
+  x.period = '2026-11';
+  const v = cv.tierView(x);
+  assert.equal(cv.plain(v.text), '這一期一對一共 42 堂，超過 40 堂，全部適用 60%。');
+  assert.equal(v.goal, '');
+  assert.equal(v.legend.some((l) => l.kind === 'left'), false);
+});
 expect('tierView：不是本期的未來期別用「這一期」', () => assert.match(cv.plain(cv.tierView(nextPeriod).text), /^再 \d+ 堂，這一期一對一全部改用 60%。/));
 expect('tierView：沒有升階可言 → null', () => assert.equal(cv.tierView(noTier), null));
 expect('tierView：0 堂且已過門檻（門檻設很低）寬度不是 NaN、不超過 100', () => {

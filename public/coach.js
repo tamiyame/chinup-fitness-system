@@ -547,18 +547,17 @@ async function renderPayroll() {
   // 換期別時期別列留著（按鈕照樣能按），只把下面換成載入中；第一次進來整塊載入中
   const body = peData && panel.querySelector('.pe-body');
   if (body) body.innerHTML = PE_LOADING; else panel.innerHTML = PE_LOADING;
-  let data;
+  // 讀取或畫面出錯（例如回傳形狀不對）都顯示讀取失敗，不讓面板卡在載入中
   try {
-    data = await api(payrollUrl());
+    const data = await api(payrollUrl());
+    if (seq !== peSeq) return;
+    peData = data;
+    drawPayroll();
   } catch {
     if (seq !== peSeq) return;
     peData = null;
     panel.innerHTML = PE_FAILED;
-    return;
   }
-  if (seq !== peSeq) return;
-  peData = data;
-  drawPayroll();
 }
 
 function drawPayroll() {
@@ -651,6 +650,7 @@ function payrollItemHtml(it) {
 }
 
 function onPayrollClick(e) {
+  if (!peData) return; // 換教練中（resetPayroll 之後）舊畫面還在，按了不理
   const nav = e.target.closest('[data-pe-nav]');
   if (nav) {
     const step = Number(nav.dataset.peNav);
@@ -663,11 +663,16 @@ function onPayrollClick(e) {
   const head = e.target.closest('button[data-pe-row]');
   const more = e.target.closest('button[data-pe-more]');
   const key = head?.dataset.peRow || more?.dataset.peMore;
-  if (!key || !peData) return;
+  if (!key) return;
   if (head) { if (peOpen.has(key)) peOpen.delete(key); else peOpen.add(key); } else peShowAll.add(key);
   const panel = $('tab-payroll');
   panel.querySelector('.pe-body').innerHTML = payrollBodyHtml(peData);
-  panel.querySelector(`[data-pe-row="${key}"]`)?.focus();
+  // 開合：焦點回到那一列；顯示全部：焦點移到新出現的第一筆。都不捲動畫面——
+  // focus() 預設會把元素捲進畫面，列頭在 20 筆上面，會把人甩回列表頂端。
+  const headEl = panel.querySelector(`[data-pe-row="${key}"]`);
+  const target = head ? headEl : headEl?.closest('.pe-row')?.querySelectorAll('.pe-li')[DETAIL_PAGE];
+  if (target && !head) target.tabIndex = -1;
+  target?.focus({ preventScroll: true });
 }
 
 // 登錄預約：週曆狀態

@@ -198,7 +198,7 @@ body { visibility: hidden; }
 .pe-hero{ padding:22px 0; }
 .pe-total{ font-family:"Archivo",sans-serif; font-weight:900; font-size:40px; line-height:1; letter-spacing:-.03em; font-variant-numeric:tabular-nums; margin-top:10px; }
 .pe-total small{ font-size:17px; font-weight:800; letter-spacing:0; margin-right:6px; color:var(--ink-soft); }
-.pe-hero-note{ margin-top:10px; font-size:13px; color:var(--ink-soft); }
+.pe-hero-note{ margin-top:10px; font-size:13px; color:var(--ink-soft); text-wrap:pretty; }
 /* 三列：0 筆的列是 div（不能點、沒有箭頭），其餘是按鈕 */
 .pe-rows{ border-top:1px solid var(--ink); }
 .pe-row{ border-bottom:1px solid var(--line); }
@@ -224,13 +224,14 @@ button.pe-row-head:hover .pe-chev{ color:var(--ink); }
 .pe-legend i.pe-sw-booked{ background:repeating-linear-gradient(135deg, var(--brand-600) 0 2px, var(--brand-100) 2px 6px); }
 .pe-legend i.pe-sw-left{ background:var(--neutral-bg); border:1px solid var(--neutral-line); }
 .pe-legend .pe-legend-goal{ margin-left:auto; }
-.pe-tier-text{ margin-top:12px; font-size:14px; line-height:1.55; color:var(--ink-soft); }
-.pe-tier-text b{ font-family:"Archivo","Noto Sans TC",sans-serif; font-weight:800; color:var(--ink); }
+.pe-tier-text{ margin-top:12px; font-size:14px; line-height:1.55; color:var(--ink-soft); text-wrap:pretty; }
+.pe-tier-text b{ font-family:"Archivo","Noto Sans TC",sans-serif; font-weight:800; font-variant-numeric:tabular-nums; color:var(--ink); }
 .pe-tier-text b.up{ color:var(--brand-700); }
 /* 逐筆明細 */
 .pe-detail{ padding:0 30px 4px 88px; }
 .pe-list{ border-top:1px solid var(--line); }
 .pe-li{ display:grid; grid-template-columns:minmax(140px,max-content) minmax(0,1fr) 56px 88px; align-items:center; gap:12px; padding:9px 0; border-bottom:1px solid var(--line); font-size:14px; }
+.pe-li:last-child{ border-bottom:0; } /* 列表最後一筆不畫底線，避免跟下一列的線疊成兩條；後面有「顯示全部」時照畫 */
 .pe-li-when{ font-family:"Archivo",sans-serif; font-weight:700; font-size:13px; font-variant-numeric:tabular-nums; letter-spacing:.02em; white-space:nowrap; }
 .pe-li-when i{ font-style:normal; font-family:"Noto Sans TC",sans-serif; font-weight:500; font-size:12px; color:var(--ink-soft); margin:0 5px 0 3px; }
 .pe-li-who{ min-width:0; display:flex; align-items:center; gap:4px 8px; flex-wrap:wrap; font-weight:700; }
@@ -242,7 +243,7 @@ button.pe-row-head:hover .pe-chev{ color:var(--ink); }
 .pe-st.is-warn{ color:var(--warn-fg); }
 .pe-st.is-warn::before{ transform:rotate(45deg); }
 .pe-more{ display:block; width:100%; text-align:center; padding:12px 0; min-height:44px; font-size:12.5px; font-weight:700; color:var(--brand-700); }
-.pe-foot{ margin-top:18px; font-size:12.5px; line-height:1.6; color:var(--ink-soft); }
+.pe-foot{ margin-top:18px; font-size:12.5px; line-height:1.6; color:var(--ink-soft); text-wrap:pretty; }
 @media (max-width:560px){
   .pe-nav{ width:100%; }
   .pe-nav button{ flex:1; min-height:40px; }
@@ -263,7 +264,7 @@ button.pe-row-head:hover .pe-chev{ color:var(--ink); }
 }
 /* 手機：五個頁籤擠進一列、不換行 */
 @media (max-width:480px){
-  main > .flex.gap-2.border-b{ gap:0; }
+  #coach-tabs{ gap:0; }
   .tab{ flex:1 0 auto; white-space:nowrap; padding-left:6px; padding-right:6px; letter-spacing:.02em; }
 }
 </style>
@@ -310,7 +311,7 @@ button.pe-row-head:hover .pe-chev{ color:var(--ink); }
     <select id="coach-picker" class="border rounded p-2 text-sm hidden" style="width:auto;"></select>
   </div>
 
-  <div class="flex gap-2 border-b mb-4 overflow-x-auto">
+  <div id="coach-tabs" class="flex gap-2 border-b mb-4 overflow-x-auto">
     <button data-tab="register" class="tab tab-active">登錄預約</button>
     <button data-tab="bookings" class="tab">我的預約</button>
     <button data-tab="availability" class="tab">可預約時段</button>
