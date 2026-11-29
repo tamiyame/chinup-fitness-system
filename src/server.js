@@ -105,7 +105,7 @@ import {
 import { listPlans as svcListPlans, createPlan as svcCreatePlan, updatePlan as svcUpdatePlan, deletePlan as svcDeletePlan } from './services/packagePlanService.js';
 import { getCoachWeek as svcGetCoachWeek, searchCustomers as svcSearchCustomers } from './services/coachCalendarService.js';
 import { sendBookingConfirmation } from './services/emailService.js';
-import { computePayroll, periodRange, defaultPeriod } from './services/payrollService.js';
+import { computePayroll, computeCoachPayroll, periodRange, defaultPeriod } from './services/payrollService.js';
 import { checkIn as shiftCheckIn, todayStatus as shiftTodayStatus, coachPeriodHours,
   listShifts, createShift, updateShift, deleteShift, manualAttendance, voidAttendance,
   listSlots, createSlot, updateSlot, deleteSlot, assignCoach, unassignCoach } from './services/shiftService.js';
@@ -881,6 +881,14 @@ app.get('/api/coach/me/availability-preview', requireCoach, asyncHandler(async (
   if (!from || !to) return res.status(400).json({ error: 'missing_range' });
   // 一對一不卡 Google 行事曆忙碌時段：只看教練班表（externalBusy=null）。
   res.json(svcComputeSlots({ coachId: coach.id, fromDate: from, toDate: to, externalBusy: null }));
+}));
+
+// 薪資預估：教練看自己本期（管理者可帶 coachId 代看）；只讀，period 沒帶就用今天所屬期別。
+app.get('/api/coach/me/payroll', requireCoach, asyncHandler((req, res) => {
+  const coach = resolveCoach(req, res);
+  if (!coach) return;
+  const period = typeof req.query.period === 'string' && req.query.period !== '' ? req.query.period : undefined;
+  res.json(computeCoachPayroll({ coachId: coach.id, period }));
 }));
 
 app.post('/api/coach/me/avatar', requireCoach, asyncHandler((req, res) => {
