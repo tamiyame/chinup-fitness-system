@@ -38,8 +38,8 @@ const token = login.data?.token;
 const dToken = (await req('POST', '/api/auth/login', { body: { email: 'cpea-d@x.com', password: 'coachpass123' } })).data?.token;
 // role='user' 無法登入（user_login_disabled），直接寫一筆 session 模擬客人身分。
 const uToken = 'cpea-user-session-token';
-db.prepare("INSERT INTO auth_sessions (token, user_id, expires_at) VALUES (?,?,?)").run(uToken, uUid, new Date(Date.now() + 3600_000).toISOString());
-expect('登入都成功', () => { assert.ok(token); assert.ok(dToken); assert.ok(uToken); });
+db.prepare("INSERT INTO auth_sessions (token, user_id, expires_at) VALUES (?,?,?)").run(uToken, uUid, '2099-01-01T00:00:00');
+expect('登入都成功', () => { assert.ok(token); assert.ok(dToken); });
 
 const noTok = await req('GET', '/api/coach/me/payroll?period=2033-02');
 const asUser = await req('GET', '/api/coach/me/payroll?period=2033-02', { token: uToken });
