@@ -226,6 +226,13 @@ await expectA('同時只跑一輪：途中再要求處理，回同一個 Promise
   await p1;
   assert.equal(qrow(b1), undefined); assert.equal(qrow(b5), undefined);
 });
+await expectA('存檔觸發的一輪跑到一半、排程也來要求 → 補跑的那輪會處理失敗過的列', async () => {
+  reset(); db.exec('DELETE FROM gcal_text_queue'); qput(b1); qput(b5, { attempts: 1, last_tried_at: ago(10) });
+  const p = T.runTextQueue();                 // 這一輪只處理 attempts=0
+  T.runTextQueue({ includeRetries: true });   // 排程途中進來
+  await p;
+  assert.equal(qrow(b1), undefined); assert.equal(qrow(b5), undefined);
+});
 await expectA('日曆同步關閉：runTextQueue 不呼叫 Google', async () => {
   reset(); db.exec('DELETE FROM gcal_text_queue'); qput(b1); setSetting('gcal_calendar_id', '');
   try { await T.runTextQueue({ includeRetries: true }); assert.equal(__mockCalls.length, 0); assert.ok(qrow(b1)); }
@@ -274,6 +281,45 @@ await expectA('textSyncTick：日曆同步關閉時什麼都不做', async () =>
   reset(); db.exec('DELETE FROM gcal_text_queue'); setSetting('gcal_text_backfill_done', ''); qput(b1); setSetting('gcal_calendar_id', '');
   try { await T.textSyncTick(); assert.equal(__mockCalls.length, 0); assert.ok(qrow(b1)); assert.ok(!getSetting('gcal_text_backfill_done')); }
   finally { setSetting('gcal_calendar_id', CAL); }
+});
+
+// --- 失敗清單與重送 ---
+expect('listFailures：沒有失敗時回空', () => {
+  db.exec('DELETE FROM gcal_text_queue'); qput(b1, { attempts: 2, last_error: 'HTTP 500: x', last_status: 500, last_tried_at: ago(1) });
+  assert.deepEqual(T.listFailures(), { count: 0, groups: [] });
+});
+expect('listFailures：依原因分組、筆數多的在前、已取消的不列', () => {
+  db.exec('DELETE FROM gcal_text_queue');
+  qput(b1, { attempts: 3, last_error: 'HTTP 403: old', last_status: 403, last_tried_at: '2033-01-01T10:00:00' });
+  qput(b2, { attempts: 3, last_error: 'HTTP 403: new', last_status: 403, last_tried_at: '2033-01-01T10:05:00' });
+  qput(b5, { attempts: 3, last_error: 'network: fetch failed', last_status: null, last_tried_at: '2033-01-01T10:10:00' });
+  qput(b3, { attempts: 3, last_error: 'HTTP 403: cancelled booking', last_status: 403, last_tried_at: '2033-01-01T10:20:00' });
+  const f = T.listFailures();
+  assert.equal(f.count, 3);
+  assert.deepEqual(f.groups.map((g) => [g.kind, g.count]), [['forbidden', 2], ['network', 1]]);
+  assert.equal(f.groups[0].raw, 'HTTP 403: new'); assert.equal(f.groups[0].lastTriedAt, '2033-01-01T10:05:00');
+  assert.deepEqual(f.groups[0].items, [
+    { bookingId: b1, startAt: '2033-03-01T10:00:00', coachName: '教練甲', memberName: '林小安', companionName: null },
+    { bookingId: b2, startAt: '2033-03-02T10:00:00', coachName: '教練甲', memberName: '陳小禾', companionName: '林小安' },
+  ]);
+});
+expect('listFailures：每組最多列 50 筆，count 仍是全部', () => {
+  db.exec('DELETE FROM gcal_text_queue');
+  const ids = db.prepare("SELECT id FROM bookings WHERE coach_id = ? AND status = 'confirmed' AND gcal_event_id IS NOT NULL ORDER BY id").all(coachId).map((r) => r.id);
+  assert.ok(ids.length >= 62);
+  for (const id of ids.slice(0, 62)) qput(id, { attempts: 3, last_error: 'HTTP 403: x', last_status: 403, last_tried_at: ago(5) });
+  const f = T.listFailures();
+  assert.equal(f.count, 62); assert.equal(f.groups[0].count, 62); assert.equal(f.groups[0].items.length, 50);
+});
+expect('retryFailures：失敗的歸零並排到前面，沒失敗的不動', () => {
+  db.exec('DELETE FROM gcal_text_queue');
+  qput(b1, { source: 'sweep', attempts: 3, rev: 2, last_error: 'HTTP 403: x', last_status: 403, last_tried_at: ago(5) });
+  qput(b5, { source: 'sweep', attempts: 1, rev: 1, last_error: 'HTTP 500: x', last_status: 500, last_tried_at: ago(5) });
+  assert.equal(T.retryFailures(), 1);
+  const r = qrow(b1);
+  assert.equal(r.attempts, 0); assert.equal(r.source, 'edit'); assert.equal(r.rev, 3); assert.equal(r.last_error, null); assert.equal(r.last_tried_at, null);
+  assert.equal(qrow(b5).attempts, 1); assert.equal(qrow(b5).source, 'sweep');
+  assert.deepEqual(T.listFailures(), { count: 0, groups: [] });
 });
 
 cleanup();

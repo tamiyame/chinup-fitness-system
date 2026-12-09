@@ -1,10 +1,9 @@
 // 改會員姓名／電話後，更新 Google 事件的標題與說明（只寫 summary／description）。
 // 事件不存在或已刪除時絕不寫入、不補建。處理途中被重新排入（rev 變了）→ 'skipped'，不動新列。
 import { db, nowLocal, offsetLocal } from '../db/connection.js';
-import { getGcalCalendarId } from './discountService.js';
+import { getGcalCalendarId, getSetting, setSetting } from './discountService.js';
 import { isGcalEnabled, eventIdForBooking, buildEventBody } from './gcalSync.js';
 import { getEvent, patchEvent } from './gcalClient.js';
-import { getSetting, setSetting } from './discountService.js';
 
 export const MAX_ATTEMPTS = 3;
 export const BATCH_LIMIT = 100; // 每一輪最多處理幾筆
@@ -144,11 +143,59 @@ export function runTextQueue({ includeRetries = false } = {}) {
       }
     } catch (e) {
       console.error('[gcalTextSync] runTextQueue error:', e);
+    } finally {
+      // 迴圈決定停止的同一個同步時刻就清掉，不留空檔讓途中進來的要求被吃掉
+      inflight = null; pending = null;
     }
   };
-  // finally 的回呼一定在非同步時機執行，不會在 inflight 指派前就清掉
-  inflight = loop().finally(() => { inflight = null; pending = null; });
+  // loop() 一定先同步跑到第一個 await 才回來（runPass 內 await），所以 finally 不會早於這行指派
+  inflight = loop();
   return inflight;
+}
+
+const MAX_ITEMS_PER_GROUP = 50;
+
+/** 失敗清單（attempts 達上限、預約仍有效），依原因分組。 */
+export function listFailures() {
+  const rows = db.prepare(`
+    SELECT q.booking_id, q.last_error, q.last_status, q.last_tried_at,
+           b.start_at, c.display_name AS coach_name, m.name AS member_name, m2.name AS companion_name
+    FROM gcal_text_queue q
+    JOIN bookings b ON b.id = q.booking_id
+    LEFT JOIN coaches c ON c.id = b.coach_id
+    LEFT JOIN users m ON m.id = b.member_id
+    LEFT JOIN users m2 ON m2.id = b.member2_id
+    WHERE q.attempts >= ? AND b.status = 'confirmed' AND b.gcal_event_id IS NOT NULL
+    ORDER BY b.start_at ASC, q.booking_id ASC
+  `).all(MAX_ATTEMPTS);
+  const byKind = new Map();
+  for (const r of rows) {
+    const kind = classifyError({ status: r.last_status, error: r.last_error });
+    let g = byKind.get(kind);
+    if (!g) { g = { kind, raw: null, count: 0, lastTriedAt: null, items: [] }; byKind.set(kind, g); }
+    g.count += 1;
+    if (g.lastTriedAt === null || (r.last_tried_at ?? '') > g.lastTriedAt) {
+      g.lastTriedAt = r.last_tried_at ?? null; g.raw = r.last_error ?? null;
+    }
+    if (g.items.length < MAX_ITEMS_PER_GROUP) {
+      g.items.push({
+        bookingId: r.booking_id, startAt: r.start_at, coachName: r.coach_name ?? null,
+        memberName: r.member_name ?? null, companionName: r.companion_name ?? null,
+      });
+    }
+  }
+  const groups = [...byKind.values()].sort((a, b) => b.count - a.count || (a.kind < b.kind ? -1 : 1));
+  return { count: groups.reduce((n, g) => n + g.count, 0), groups };
+}
+
+/** 把失敗滿次數的列重新排入（排在前面）。回筆數。 */
+export function retryFailures() {
+  const r = db.prepare(`
+    UPDATE gcal_text_queue SET source = 'edit', attempts = 0, rev = rev + 1,
+      last_error = NULL, last_status = NULL, last_tried_at = NULL, queued_at = ?
+    WHERE attempts >= ?
+  `).run(nowLocal(), MAX_ATTEMPTS);
+  return Number(r.changes);
 }
 
 /** 排程進入點：清掉不用處理的列 → 全面比對（一次）→ 補送（含失敗過的）。 */

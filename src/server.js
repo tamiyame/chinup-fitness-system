@@ -90,6 +90,7 @@ import { backfillOnlineSingles } from './services/onlineSingleBackfill.js';
 import { runBackup, listBackups, safeBackupPath } from './services/backupService.js';
 import { createReadStream } from 'node:fs';
 import { createRateLimiter } from './middleware/rateLimit.js';
+import { enqueueMemberBookings, runTextQueue, listFailures, retryFailures } from './services/gcalTextSync.js';
 import { validateDiscount, getOneOnOnePrice, getOneOnTwoPrice, getOneOnOnePriceByType, listDiscountCodes, createDiscountCode, updateDiscountCode, deleteDiscountCode, getSetting, setSetting, getBankInfo, getLineOfficialUrl, getLineOfficialId, getGcalCalendarId, getBookingHourlyCapacity, getGroupOrderExpiryHours, listActiveDiscountCodes } from './services/discountService.js';
 import { isValidPhone, findOrCreateUserByPhone, createCustomerNoPhone } from './services/userService.js';
 import { syncBookingCreate, syncBookingCancel, syncBookingUpdate } from './services/gcalSync.js';
@@ -663,7 +664,7 @@ app.patch('/api/admin/users/:id/role', requireAdmin, asyncHandler((req, res) => 
 // （避免漏帶某欄被清空）。email/phone 皆有唯一限制 → 衝突回 409。
 app.patch('/api/admin/users/:id', requireAdmin, asyncHandler((req, res) => {
   const targetId = Number(req.params.id);
-  const target = db.prepare('SELECT id, role FROM users WHERE id = ?').get(targetId);
+  const target = db.prepare('SELECT id, role, name, phone FROM users WHERE id = ?').get(targetId);
   if (!target) return res.status(404).json({ error: 'user_not_found' });
 
   const b = req.body || {};
@@ -697,15 +698,22 @@ app.patch('/api/admin/users/:id', requireAdmin, asyncHandler((req, res) => {
   if (has('birthday')) { sets.push('birthday = ?'); vals.push(norm(b.birthday)); }
   if (has('address')) { sets.push('address = ?'); vals.push(norm(b.address)); }
 
-  if (sets.length) {
-    vals.push(targetId);
-    db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...vals);
-  }
+  // 姓名／手機有變 → 同一個交易內把該會員的預約排入 Google 事件文字更新（見 gcalTextSync.js）
+  const textChanged = (has('name') && norm(b.name) !== norm(target.name))
+    || (has('phone') && norm(b.phone) !== norm(target.phone));
+  let queued = 0;
+  tx(() => {
+    if (sets.length) {
+      db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...vals, targetId);
+    }
+    if (textChanged) queued = enqueueMemberBookings(targetId);
+  });
   const row = db.prepare(`
     SELECT id, name, email, phone, role, is_admin, notification_preference,
            (google_id IS NOT NULL) AS has_google, line_user_id, birthday, address, archived_at, created_at
     FROM users WHERE id = ?`).get(targetId);
   res.json(row);
+  if (queued > 0) runTextQueue(); // 回應之後再處理，不等 Google；永不 reject
 }));
 
 // 軟刪除（封存）會員：只影響後台列表，不動角色/標籤/登入。管理者操作（requireAdmin）。
@@ -724,6 +732,17 @@ app.post('/api/admin/users/:id/restore', requireAdmin, asyncHandler((req, res) =
   if (!target) return res.status(404).json({ error: 'user_not_found' });
   db.prepare('UPDATE users SET archived_at = NULL WHERE id = ?').run(targetId);
   res.json({ ok: true, id: targetId });
+}));
+
+// Google 事件文字更新失敗（重試滿次數）的清單與一鍵重送。
+app.get('/api/admin/gcal-sync-failures', requireAdmin, asyncHandler((req, res) => {
+  res.json(listFailures());
+}));
+
+app.post('/api/admin/gcal-sync-failures/retry', requireAdmin, asyncHandler((req, res) => {
+  const retried = retryFailures();
+  res.json({ retried });
+  runTextQueue();
 }));
 
 // --- One-on-one: admin coach management ---
