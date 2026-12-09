@@ -133,7 +133,7 @@ await expectA('處理：寫入失敗 → 次數加一；沒有 status 的錯誤 
   reset(); qput(b1); __mockPatchQueue.push({ ok: false, status: 0, error: 'network: fetch failed' });
   assert.equal(await T.processOne(b1), 'failed');
   const r = qrow(b1);
-  assert.equal(r.attempts, 1); assert.equal(r.last_error, 'network: fetch failed'); assert.ok(r.last_status == null || r.last_status === 0);
+  assert.equal(r.attempts, 1); assert.equal(r.last_error, 'network: fetch failed'); assert.equal(r.last_status, null);
 });
 await expectA('處理：寫入時事件已不存在（404）→ 移出清單、不算失敗', async () => {
   reset(); qput(b1); __mockPatchQueue.push({ ok: false, status: 404, error: 'HTTP 404: Not Found' });
@@ -153,6 +153,13 @@ await expectA('處理途中又被排入、而這次是失敗 → 也不記在新
   const p = T.processOne(b1); T.enqueueMemberBookings(mU);
   assert.equal(await p, 'skipped'); assert.equal(qrow(b1).attempts, 0); assert.equal(qrow(b1).last_error, null);
 });
+await expectA('處理中途丟出例外 → 也算一次失敗並記下原因（不會無限重試）', async () => {
+  reset(); db.exec('DELETE FROM gcal_text_queue'); qput(b1);
+  __mockGetQueue.push({ ok: true, event: { get status() { throw new Error('boom'); } } });
+  assert.equal(await T.processOne(b1), 'failed');
+  const r = qrow(b1);
+  assert.equal(r.attempts, 1); assert.equal(r.last_error, 'internal: boom'); assert.equal(r.last_status, null); assert.ok(r.last_tried_at);
+});
 
 // --- 錯誤分類 ---
 expect('classifyError：六種分類', () => {
@@ -170,6 +177,103 @@ expect('classifyError：六種分類', () => {
   assert.equal(c({ status: 400, error: 'HTTP 400: Bad Request' }), 'other');
   assert.equal(c({ error: 'mock_fail' }), 'other');
   assert.equal(c({}), 'other');
+});
+
+// --- 處理器 ---
+const ago = (min) => { const d = new Date(Date.now() - min * 60_000); const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+const fail500 = { ok: false, status: 500, error: 'HTTP 500: backendError' };
+
+await expectA('一輪：失敗的那筆不擋後面的', async () => {
+  reset(); db.exec('DELETE FROM gcal_text_queue'); qput(b1, { queued_at: ago(3) }); qput(b5, { queued_at: ago(2) });
+  __mockGetQueue.push(fail500);
+  await T.runTextQueue();
+  assert.equal(qrow(b1).attempts, 1); assert.equal(qrow(b5), undefined);
+});
+await expectA('存檔觸發的那一輪（includeRetries=false）不碰失敗過的列', async () => {
+  reset(); db.exec('DELETE FROM gcal_text_queue'); qput(b1, { attempts: 1, last_tried_at: ago(30) });
+  await T.runTextQueue();
+  assert.equal(__mockCalls.length, 0); assert.equal(qrow(b1).attempts, 1);
+});
+await expectA('排程補送：失敗過的列要隔 RETRY_GAP_MS 才再試', async () => {
+  reset(); db.exec('DELETE FROM gcal_text_queue'); qput(b1, { attempts: 1, last_tried_at: ago(1) });
+  await T.runTextQueue({ includeRetries: true });
+  assert.equal(__mockCalls.length, 0);
+  db.prepare('UPDATE gcal_text_queue SET last_tried_at = ? WHERE booking_id = ?').run(ago(10), b1);
+  await T.runTextQueue({ includeRetries: true });
+  assert.equal(qrow(b1), undefined);
+});
+await expectA('三次就停：第三次失敗後不再自動處理', async () => {
+  reset(); db.exec('DELETE FROM gcal_text_queue'); qput(b1);
+  __mockGetQueue.push(fail500); await T.runTextQueue();                        // 第 1 次（存檔當下）
+  assert.equal(qrow(b1).attempts, 1);
+  for (const n of [2, 3]) {
+    db.prepare('UPDATE gcal_text_queue SET last_tried_at = ? WHERE booking_id = ?').run(ago(10), b1);
+    __mockGetQueue.push(fail500); await T.runTextQueue({ includeRetries: true });
+    assert.equal(qrow(b1).attempts, n);
+  }
+  assert.equal(T.MAX_ATTEMPTS, 3);
+  db.prepare('UPDATE gcal_text_queue SET last_tried_at = ? WHERE booking_id = ?').run(ago(60), b1);
+  reset(); await T.runTextQueue({ includeRetries: true });
+  assert.equal(__mockCalls.length, 0); assert.equal(qrow(b1).attempts, 3);
+});
+await expectA('同時只跑一輪：途中再要求處理，回同一個 Promise 並在結束後補跑', async () => {
+  reset(); db.exec('DELETE FROM gcal_text_queue'); qput(b1);
+  const p1 = T.runTextQueue();
+  qput(b5);                              // 第一輪已選好列，b5 要靠補跑
+  const p2 = T.runTextQueue();
+  assert.equal(p1, p2);
+  await p1;
+  assert.equal(qrow(b1), undefined); assert.equal(qrow(b5), undefined);
+});
+await expectA('日曆同步關閉：runTextQueue 不呼叫 Google', async () => {
+  reset(); db.exec('DELETE FROM gcal_text_queue'); qput(b1); setSetting('gcal_calendar_id', '');
+  try { await T.runTextQueue({ includeRetries: true }); assert.equal(__mockCalls.length, 0); assert.ok(qrow(b1)); }
+  finally { setSetting('gcal_calendar_id', CAL); }
+});
+
+// --- 上線那次全面比對 ---
+expect('enqueueAllOnce：日曆同步關閉時不做、不設旗標', () => {
+  db.exec('DELETE FROM gcal_text_queue'); setSetting('gcal_text_backfill_done', ''); setSetting('gcal_calendar_id', '');
+  try { assert.equal(T.enqueueAllOnce(), 0); assert.ok(!getSetting('gcal_text_backfill_done')); }
+  finally { setSetting('gcal_calendar_id', CAL); }
+});
+expect('enqueueAllOnce：只做一次；已在清單的 edit 列不被改成 sweep', () => {
+  db.exec('DELETE FROM gcal_text_queue'); setSetting('gcal_text_backfill_done', ''); qput(b1, { source: 'edit', attempts: 2 });
+  const n = T.enqueueAllOnce();
+  const mine = db.prepare(`SELECT booking_id, source FROM gcal_text_queue WHERE booking_id IN (?,?,?,?,?) ORDER BY booking_id`).all(b1, b2, b3, b4, b5).map((r) => ({ ...r })); // node:sqlite 列是 null-prototype，展開成一般物件才能 deepEqual
+  assert.deepEqual(mine, [{ booking_id: b1, source: 'edit' }, { booking_id: b2, source: 'sweep' }, { booking_id: b5, source: 'sweep' }]);
+  assert.ok(n >= 2); assert.equal(qrow(b1).attempts, 2);
+  assert.equal(getSetting('gcal_text_backfill_done'), '1');
+  assert.equal(T.enqueueAllOnce(), 0);
+});
+await expectA('一輪最多 BATCH_LIMIT 筆；會員存檔排入的排在全面比對的前面', async () => {
+  reset(); db.exec('DELETE FROM gcal_text_queue');
+  // 同教練同時段的 confirmed 預約有唯一索引（bookings_coach_start_confirmed），104 筆要各佔一個時段
+  for (let i = 0; i < 104; i++) {
+    const day = String(1 + Math.floor(i / 10)).padStart(2, '0'), h = 8 + (i % 10), p2 = (n) => String(n).padStart(2, '0');
+    const id = Number(insB.run(coachId, nU, null, `2033-04-${day}T${p2(h)}:00:00`, `2033-04-${day}T${p2(h + 1)}:00:00`, 'confirmed', '1on1', null).lastInsertRowid);
+    db.prepare('UPDATE bookings SET gcal_event_id = ? WHERE id = ?').run(eventIdForBooking(id), id);
+    qput(id, { source: 'sweep', queued_at: ago(60) });
+  }
+  qput(b1, { source: 'edit', queued_at: ago(1) });
+  await T.runTextQueue();
+  assert.equal(T.BATCH_LIMIT, 100);
+  assert.equal(callsOf('getEvent').length, 100);
+  assert.equal(callsOf('getEvent')[0].args.eventId, eventIdForBooking(b1));
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM gcal_text_queue').get().n, 5);
+});
+await expectA('textSyncTick：清掉已取消預約的列（含失敗滿三次的）、做全面比對、補送', async () => {
+  reset(); db.exec('DELETE FROM gcal_text_queue'); setSetting('gcal_text_backfill_done', '1');
+  qput(b3, { attempts: 3, last_error: 'HTTP 403: x', last_status: 403, last_tried_at: ago(60) });   // 預約已取消
+  qput(b1, { attempts: 1, last_tried_at: ago(10) });
+  await T.textSyncTick();
+  assert.equal(qrow(b3), undefined); assert.equal(qrow(b1), undefined);
+});
+await expectA('textSyncTick：日曆同步關閉時什麼都不做', async () => {
+  reset(); db.exec('DELETE FROM gcal_text_queue'); setSetting('gcal_text_backfill_done', ''); qput(b1); setSetting('gcal_calendar_id', '');
+  try { await T.textSyncTick(); assert.equal(__mockCalls.length, 0); assert.ok(qrow(b1)); assert.ok(!getSetting('gcal_text_backfill_done')); }
+  finally { setSetting('gcal_calendar_id', CAL); }
 });
 
 cleanup();
