@@ -6,6 +6,8 @@ import { getCalendarToken } from './googleAuth.js';
 const BASE = 'https://www.googleapis.com/calendar/v3';
 export const __mockCalls = []; // 測試專用：GCAL_MOCK=1 時記錄 { fn, args }
 export const __mockListQueue = []; // 測試專用：GCAL_MOCK=1 時 listEvents 依序 shift 假回應
+export const __mockGetQueue = []; // 測試專用：GCAL_MOCK=1 時 getEvent 依序 shift 假回應
+export const __mockPatchQueue = []; // 測試專用：GCAL_MOCK=1 時 patchEvent 依序 shift 假回應（空 → {ok:true}）
 export const __mockUpdateQueue = []; // 測試專用：GCAL_MOCK=1 時 updateEvent 依序 shift 假回應（空 → {ok:true}）
 
 async function authedFetch(url, options = {}) {
@@ -104,6 +106,35 @@ export async function updateEvent(calendarId, eventId, event) {
   const r = await authedFetch(
     `${BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`,
     { method: 'PUT', body: JSON.stringify({ ...event, status: 'confirmed' }) }
+  );
+  return r.ok ? { ok: true } : r;
+}
+
+/** 讀單一事件（改會員資料後比對文字用）。回 { ok, event }；404/410 由 status 辨識。 */
+export async function getEvent(calendarId, eventId) {
+  if (process.env.GCAL_MOCK === '1') {
+    const result = __mockGetQueue.length
+      ? __mockGetQueue.shift()
+      : { ok: true, event: { id: eventId, status: 'confirmed', summary: '', description: '' } };
+    return mock('getEvent', { calendarId, eventId }, result);
+  }
+  if (process.env.GCAL_MOCK === 'fail') return { ok: false, error: 'mock_fail' };
+  const r = await authedFetch(
+    `${BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`
+  );
+  return r.ok ? { ok: true, event: r.data } : r;
+}
+
+/** 部分更新事件（PATCH）。body 就是 fields，不併 status；只有呼叫端給的欄位會變。 */
+export async function patchEvent(calendarId, eventId, fields) {
+  if (process.env.GCAL_MOCK === '1') {
+    const result = __mockPatchQueue.length ? __mockPatchQueue.shift() : { ok: true };
+    return mock('patchEvent', { calendarId, eventId, fields }, result);
+  }
+  if (process.env.GCAL_MOCK === 'fail') return { ok: false, error: 'mock_fail' };
+  const r = await authedFetch(
+    `${BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`,
+    { method: 'PATCH', body: JSON.stringify(fields) }
   );
   return r.ok ? { ok: true } : r;
 }

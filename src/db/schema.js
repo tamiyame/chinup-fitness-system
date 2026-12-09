@@ -280,6 +280,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS bookings_coach_start_confirmed
 
 CREATE INDEX IF NOT EXISTS idx_bookings_member ON bookings(member_id);
 CREATE INDEX IF NOT EXISTS idx_bookings_coach_status ON bookings(coach_id, status);
+
+-- 改會員資料後待更新 Google 事件文字的清單（rev 防處理途中被重新排入）
+CREATE TABLE IF NOT EXISTS gcal_text_queue (
+  booking_id INTEGER PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE,
+  source TEXT NOT NULL DEFAULT 'edit' CHECK (source IN ('edit', 'sweep')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  rev INTEGER NOT NULL DEFAULT 1,
+  last_error TEXT,
+  last_status INTEGER,
+  last_tried_at TEXT,
+  queued_at TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_availability_rules_coach ON coach_availability_rules(coach_id);
 CREATE INDEX IF NOT EXISTS idx_availability_exceptions_coach_date ON coach_availability_exceptions(coach_id, exception_date);
 
