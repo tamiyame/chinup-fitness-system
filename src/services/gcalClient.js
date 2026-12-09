@@ -113,9 +113,21 @@ export async function updateEvent(calendarId, eventId, event) {
 /** 讀單一事件（改會員資料後比對文字用）。回 { ok, event }；404/410 由 status 辨識。 */
 export async function getEvent(calendarId, eventId) {
   if (process.env.GCAL_MOCK === '1') {
-    const result = __mockGetQueue.length
-      ? __mockGetQueue.shift()
-      : { ok: true, event: { id: eventId, status: 'confirmed', summary: '', description: '' } };
+    let result;
+    if (__mockGetQueue.length) result = __mockGetQueue.shift();
+    else {
+      result = { ok: true, event: { id: eventId, status: 'confirmed', summary: '', description: '' } };
+      // 預設事件帶預約的時間（模擬「Google 上的時間與系統一致」）；只在模擬模式載入資料庫
+      const m = /^chinupbk(\d{9})$/.exec(String(eventId));
+      if (m) {
+        const { db } = await import('../db/connection.js');
+        const b = db.prepare('SELECT start_at, end_at FROM bookings WHERE id = ?').get(Number(m[1]));
+        if (b) {
+          result.event.start = { dateTime: b.start_at + '+08:00', timeZone: 'Asia/Taipei' };
+          result.event.end = { dateTime: b.end_at + '+08:00', timeZone: 'Asia/Taipei' };
+        }
+      }
+    }
     return mock('getEvent', { calendarId, eventId }, result);
   }
   if (process.env.GCAL_MOCK === 'fail') return { ok: false, error: 'mock_fail' };

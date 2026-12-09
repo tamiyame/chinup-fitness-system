@@ -19,13 +19,15 @@ expect('日期格式', () => {
   assert.equal(fmtWhen(''), ''); assert.equal(fmtTried(null), '');
 });
 expect('六種原因的白話文字', () => {
-  assert.deepEqual(Object.keys(REASONS).sort(), ['auth', 'forbidden', 'network', 'other', 'rate_limit', 'server']);
+  assert.deepEqual(Object.keys(REASONS).sort(), ['auth', 'forbidden', 'network', 'other', 'rate_limit', 'server', 'time_mismatch']);
   assert.equal(REASONS.network.title, '連不上 Google');
   assert.equal(REASONS.auth.title, 'Google 金鑰無效或過期');
   assert.equal(REASONS.forbidden.title, '沒有這個日曆的編輯權限');
   assert.equal(REASONS.forbidden.hint, '日曆要共用給服務帳號，並允許「進行變更」。');
   assert.equal(REASONS.rate_limit.title, 'Google 流量限制');
   assert.equal(REASONS.server.title, 'Google 伺服器錯誤');
+  assert.equal(REASONS.time_mismatch.title, 'Google 上的時間和系統不一樣');
+  assert.equal(REASONS.time_mismatch.hint, '為了不動到預約，先不更新。把兩邊的時間對齊後，再按「重新同步」。');
   assert.equal(REASONS.other.title, '其他錯誤');
 });
 expect('標題帶筆數', () => assert.equal(titleHtml(3), '<span>Google 行事曆有 <b>3</b> 筆預約沒更新成功</span>'));

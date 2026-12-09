@@ -3150,8 +3150,11 @@ gsaBox.addEventListener('click', async (e) => {
   if (!btn) return;
   if (btn.id === 'gsa-toggle') {
     gsaOpen = !gsaOpen;
-    gsaBox.innerHTML = alertHtml(gsaData, { open: gsaOpen });
-    document.getElementById('gsa-toggle').focus();
+    // 原地切換（不重畫）：重畫會把送出中的按鈕換成可再按的新按鈕，也會讓螢幕閱讀器重念整段
+    const body = document.getElementById('gsa-body');
+    if (body) body.hidden = !gsaOpen;
+    btn.textContent = gsaOpen ? '收起' : '看原因';
+    btn.setAttribute('aria-expanded', gsaOpen ? 'true' : 'false');
   } else if (btn.id === 'gsa-retry') {
     const label = btn.textContent;
     btn.disabled = true;
@@ -3161,6 +3164,7 @@ gsaBox.addEventListener('click', async (e) => {
       toast(`已重新排入 ${retried} 筆，幾分鐘後重新整理看結果`, 'success');
       gsaOpen = false;
       await loadGcalSyncAlert();
+      document.getElementById('gsa-toggle')?.focus(); // 原按鈕已被重畫換掉
     } catch (err) {
       toast('重新同步失敗，請稍後再試', 'error');
       btn.disabled = false;

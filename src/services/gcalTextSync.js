@@ -23,19 +23,29 @@ export function enqueueMemberBookings(userId) {
   return Number(r.changes);
 }
 
-/** 錯誤分類：network | auth | forbidden | rate_limit | server | other */
+/** 錯誤分類：network | auth | forbidden | rate_limit | server | time_mismatch | other */
 export function classifyError({ status, error } = {}) {
   const msg = String(error || '');
   if (!status) {
     if (msg.startsWith('network:')) return 'network';
+    if (msg.startsWith('time_mismatch')) return 'time_mismatch';
+    if (/^token HTTP 5\d\d/.test(msg)) return 'server';
     if (/^token |^jwt_signing|gcal_not_configured/.test(msg)) return 'auth';
     return 'other';
   }
   if (status === 401) return 'auth';
   if (status === 429) return 'rate_limit';
-  if (status === 403) return /ratelimitexceeded/i.test(msg) ? 'rate_limit' : 'forbidden';
+  if (status === 403) return /ratelimitexceeded|quotaexceeded|dailylimitexceeded/i.test(msg) ? 'rate_limit' : 'forbidden';
   if (status >= 500 && status <= 599) return 'server';
   return 'other';
+}
+
+/** Google 的 RFC 3339 時間（任何時區）與系統台北牆鐘字串是否同一個瞬間（精確到秒）。無法判斷一律 false。 */
+function sameInstant(iso, localTaipei) {
+  if (typeof iso !== 'string') return false;
+  const a = Date.parse(iso);
+  const b = Date.parse(String(localTaipei) + '+08:00');
+  return Number.isFinite(a) && Number.isFinite(b) && Math.floor(a / 1000) === Math.floor(b / 1000);
 }
 
 const gone = (r) => r.status === 404 || r.status === 410;
@@ -59,13 +69,21 @@ export async function processOne(bookingId) {
         ? 'failed' : 'skipped'
     );
 
-    const b = db.prepare('SELECT status, gcal_event_id FROM bookings WHERE id = ?').get(bookingId);
+    const b = db.prepare('SELECT status, gcal_event_id, start_at, end_at FROM bookings WHERE id = ?').get(bookingId);
     if (!b || b.status !== 'confirmed' || !b.gcal_event_id) return done('removed');
 
     const calId = getGcalCalendarId();
     const g = await getEvent(calId, eventIdForBooking(bookingId));
     if (!g.ok) return gone(g) ? done('removed') : fail(g);
     if (g.event?.status === 'cancelled') return done('removed');
+
+    // Google 上的時間和系統不同時絕不寫入：PATCH 會讓反向同步重看這個事件而改動預約時間
+    const ev = g.event;
+    if (!sameInstant(ev?.start?.dateTime, b.start_at) || !sameInstant(ev?.end?.dateTime, b.end_at)) {
+      const gs = ev?.start?.dateTime ?? ev?.start?.date ?? '?';
+      const ge = ev?.end?.dateTime ?? ev?.end?.date ?? '?';
+      return fail({ error: `time_mismatch: Google ${gs}～${ge} / 系統 ${b.start_at}～${b.end_at}` });
+    }
 
     const body = buildEventBody(bookingId);
     if ((g.event?.summary ?? '') === (body.summary ?? '') && (g.event?.description ?? '') === (body.description ?? '')) {
@@ -148,7 +166,7 @@ export function runTextQueue({ includeRetries = false } = {}) {
       inflight = null; pending = null;
     }
   };
-  // loop() 一定先同步跑到第一個 await 才回來（runPass 內 await），所以 finally 不會早於這行指派
+  // loop 內一定先 await（await runPass(...)）才可能走到 finally，所以 finally 必在這行指派之後的微任務才跑
   inflight = loop();
   return inflight;
 }
@@ -193,7 +211,9 @@ export function retryFailures() {
   const r = db.prepare(`
     UPDATE gcal_text_queue SET source = 'edit', attempts = 0, rev = rev + 1,
       last_error = NULL, last_status = NULL, last_tried_at = NULL, queued_at = ?
-    WHERE attempts >= ?
+    WHERE attempts >= ? AND booking_id IN (
+      SELECT id FROM bookings WHERE status = 'confirmed' AND gcal_event_id IS NOT NULL
+    )
   `).run(nowLocal(), MAX_ATTEMPTS);
   return Number(r.changes);
 }

@@ -8,6 +8,7 @@ export const REASONS = {
   forbidden:  { title: '沒有這個日曆的編輯權限',     hint: '日曆要共用給服務帳號，並允許「進行變更」。' },
   rate_limit: { title: 'Google 流量限制',           hint: '短時間送太多，稍後按「重新同步」。' },
   server:     { title: 'Google 伺服器錯誤',         hint: '稍後按「重新同步」。' },
+  time_mismatch: { title: 'Google 上的時間和系統不一樣', hint: '為了不動到預約，先不更新。把兩邊的時間對齊後，再按「重新同步」。' },
   other:      { title: '其他錯誤',                  hint: '把下面那行原始訊息給工程人員。' },
 };
 

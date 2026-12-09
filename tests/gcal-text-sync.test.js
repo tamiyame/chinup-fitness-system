@@ -47,9 +47,16 @@ const b5 = mk(nU, null, '05', 'confirmed', true);   // 與林小安無關
 // --- gcalClient ---
 await expectA('getEvent 模擬：預設回 confirmed 空白事件並記錄呼叫', async () => {
   reset();
-  const r = await getEvent(CAL, 'chinupbk000000001');
-  assert.deepEqual(r, { ok: true, event: { id: 'chinupbk000000001', status: 'confirmed', summary: '', description: '' } });
-  assert.deepEqual(callsOf('getEvent')[0].args, { calendarId: CAL, eventId: 'chinupbk000000001' });
+  const r = await getEvent(CAL, 'chinupbk999999999');
+  assert.deepEqual(r, { ok: true, event: { id: 'chinupbk999999999', status: 'confirmed', summary: '', description: '' } });
+  assert.deepEqual(callsOf('getEvent')[0].args, { calendarId: CAL, eventId: 'chinupbk999999999' });
+});
+await expectA('getEvent 模擬：預約存在時，預設事件帶預約的開始／結束時間', async () => {
+  reset();
+  const b = db.prepare('SELECT start_at, end_at FROM bookings WHERE id = ?').get(b1);
+  const r = await getEvent(CAL, eventIdForBooking(b1));
+  assert.equal(r.event.start.dateTime, b.start_at + '+08:00');
+  assert.equal(r.event.end.dateTime, b.end_at + '+08:00');
 });
 await expectA('patchEvent 模擬：記錄 fields、不夾帶其他欄位', async () => {
   reset();
@@ -85,10 +92,11 @@ expect('排入：日曆同步關閉時回 0、不寫入', () => {
 });
 
 // --- 單筆處理 ---
+const times = (id) => { const b = db.prepare('SELECT start_at, end_at FROM bookings WHERE id = ?').get(id); return { start: { dateTime: b.start_at + '+08:00' }, end: { dateTime: b.end_at + '+08:00' } }; };
 const sys = (id) => { const b = buildEventBody(id); return { summary: b.summary, description: b.description }; };
 await expectA('處理：內容不同 → 只送 summary／description 兩欄，成功後移出清單', async () => {
   reset(); db.exec('DELETE FROM gcal_text_queue'); qput(b1);
-  __mockGetQueue.push({ ok: true, event: { id: eventIdForBooking(b1), status: 'confirmed', summary: '1對1教練課 教練甲×舊名字', description: '電話：-' } });
+  __mockGetQueue.push({ ok: true, event: { id: eventIdForBooking(b1), status: 'confirmed', summary: '1對1教練課 教練甲×舊名字', description: '電話：-', ...times(b1) } });
   assert.equal(await T.processOne(b1), 'patched');
   assert.equal(callsOf('patchEvent').length, 1);
   const a = callsOf('patchEvent')[0].args;
@@ -100,9 +108,37 @@ await expectA('處理：內容不同 → 只送 summary／description 兩欄，�
 });
 await expectA('處理：內容相同 → 不寫入、移出清單', async () => {
   reset(); qput(b1);
-  __mockGetQueue.push({ ok: true, event: { status: 'confirmed', ...sys(b1) } });
+  __mockGetQueue.push({ ok: true, event: { status: 'confirmed', ...sys(b1), ...times(b1) } });
   assert.equal(await T.processOne(b1), 'removed');
   assert.equal(callsOf('patchEvent').length, 0); assert.equal(qrow(b1), undefined);
+});
+
+const expectMismatch = async (ev) => {
+  reset(); db.exec('DELETE FROM gcal_text_queue'); qput(b1);
+  __mockGetQueue.push({ ok: true, event: { status: 'confirmed', summary: 'old', description: 'old', ...ev } });
+  assert.equal(await T.processOne(b1), 'failed');
+  assert.equal(callsOf('patchEvent').length, 0);
+  const r = qrow(b1);
+  assert.equal(r.attempts, 1); assert.equal(r.last_status, null);
+  assert.ok(r.last_error.startsWith('time_mismatch: ')); assert.ok(r.last_error.includes('2033-03-01T10:00:00'));
+};
+await expectA('處理：Google 上的時間跟系統不同 → 不寫入、算一次失敗並記下兩邊時間', async () => {
+  await expectMismatch({ start: { dateTime: '2033-03-01T11:00:00+08:00' }, end: { dateTime: '2033-03-01T12:00:00+08:00' } });
+});
+await expectA('處理：全天事件（沒有 dateTime）→ 不寫入、算一次失敗', async () => {
+  await expectMismatch({ start: { date: '2033-03-01' }, end: { date: '2033-03-02' } });
+});
+await expectA('處理：事件沒有 start／end → 不寫入、算一次失敗', async () => {
+  await expectMismatch({});
+});
+await expectA('處理：只有結束時間不同 → 不寫入', async () => {
+  await expectMismatch({ start: { dateTime: '2033-03-01T10:00:00+08:00' }, end: { dateTime: '2033-03-01T11:30:00+08:00' } });
+});
+await expectA('處理：時間相同但寫成 UTC（Z）→ 照常更新', async () => {
+  reset(); db.exec('DELETE FROM gcal_text_queue'); qput(b1);
+  __mockGetQueue.push({ ok: true, event: { status: 'confirmed', summary: 'other', description: 'other', start: { dateTime: '2033-03-01T02:00:00Z' }, end: { dateTime: '2033-03-01T03:00:00Z' } } });
+  assert.equal(await T.processOne(b1), 'patched');
+  assert.equal(callsOf('patchEvent').length, 1);
 });
 for (const [label, res] of [
   ['事件 404', { ok: false, status: 404, error: 'HTTP 404: Not Found' }],
@@ -162,7 +198,7 @@ await expectA('處理中途丟出例外 → 也算一次失敗並記下原因（
 });
 
 // --- 錯誤分類 ---
-expect('classifyError：六種分類', () => {
+expect('classifyError：七種分類', () => {
   const c = T.classifyError;
   assert.equal(c({ status: 0, error: 'network: fetch failed' }), 'network');
   assert.equal(c({ error: 'network: ECONNRESET' }), 'network');
@@ -177,6 +213,11 @@ expect('classifyError：六種分類', () => {
   assert.equal(c({ status: 400, error: 'HTTP 400: Bad Request' }), 'other');
   assert.equal(c({ error: 'mock_fail' }), 'other');
   assert.equal(c({}), 'other');
+  assert.equal(c({ error: 'time_mismatch: Google a～b / 系統 c～d' }), 'time_mismatch');
+  assert.equal(c({ status: 403, error: 'HTTP 403: {"reason":"quotaExceeded"}' }), 'rate_limit');
+  assert.equal(c({ status: 403, error: 'HTTP 403: {"reason":"dailyLimitExceeded"}' }), 'rate_limit');
+  assert.equal(c({ error: 'token HTTP 503: unavailable' }), 'server');
+  assert.equal(c({ error: 'token HTTP 400: invalid_grant' }), 'auth');
 });
 
 // --- 處理器 ---
@@ -303,6 +344,12 @@ expect('listFailures：依原因分組、筆數多的在前、已取消的不列
     { bookingId: b2, startAt: '2033-03-02T10:00:00', coachName: '教練甲', memberName: '陳小禾', companionName: '林小安' },
   ]);
 });
+expect('listFailures：時間不一致自成一組', () => {
+  db.exec('DELETE FROM gcal_text_queue');
+  qput(b1, { attempts: 3, last_error: 'time_mismatch: Google x～y / 系統 a～b', last_status: null, last_tried_at: ago(5) });
+  const f = T.listFailures();
+  assert.deepEqual(f.groups.map((g) => [g.kind, g.count]), [['time_mismatch', 1]]);
+});
 expect('listFailures：每組最多列 50 筆，count 仍是全部', () => {
   db.exec('DELETE FROM gcal_text_queue');
   const ids = db.prepare("SELECT id FROM bookings WHERE coach_id = ? AND status = 'confirmed' AND gcal_event_id IS NOT NULL ORDER BY id").all(coachId).map((r) => r.id);
@@ -320,6 +367,13 @@ expect('retryFailures：失敗的歸零並排到前面，沒失敗的不動', ()
   assert.equal(r.attempts, 0); assert.equal(r.source, 'edit'); assert.equal(r.rev, 3); assert.equal(r.last_error, null); assert.equal(r.last_tried_at, null);
   assert.equal(qrow(b5).attempts, 1); assert.equal(qrow(b5).source, 'sweep');
   assert.deepEqual(T.listFailures(), { count: 0, groups: [] });
+});
+expect('retryFailures：已取消預約的列不重排、不計入筆數', () => {
+  db.exec('DELETE FROM gcal_text_queue');
+  qput(b1, { attempts: 3, last_error: 'HTTP 403: x', last_status: 403, last_tried_at: ago(5) });
+  qput(b3, { attempts: 3, last_error: 'HTTP 403: x', last_status: 403, last_tried_at: ago(5) });
+  assert.equal(T.retryFailures(), 1);
+  assert.equal(qrow(b3).attempts, 3); assert.equal(qrow(b1).attempts, 0);
 });
 
 cleanup();
