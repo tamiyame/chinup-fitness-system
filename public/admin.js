@@ -1,6 +1,7 @@
 import { api, toast, fmtDate, dow, bootAuth, escapeHtml } from '/app.js';
 import { formFromPlan, planFromForm, formCalcText, summaryText, groupPlans, planRowParts, planErrorMessage } from '/package-plan-form.js';
 import { mountPlanPicker, packageFields } from '/package-plan-picker.js';
+import { alertHtml } from '/gcal-sync-alert-view.js';
 
 const user = await bootAuth({ requireAdmin: true });
 // If bootAuth redirected, halt module execution so no admin content renders.
@@ -3129,6 +3130,49 @@ ${shMakeQrTag(12, 16)}
   w.document.close();
 });
 
+// ===== Google 行事曆同步警示列（頁面最上方；沒有失敗時整條隱藏） =====
+const gsaBox = document.getElementById('gcal-sync-alert');
+let gsaData = null;
+let gsaOpen = false;
+async function loadGcalSyncAlert() {
+  try {
+    gsaData = await api('/api/admin/gcal-sync-failures');
+    gsaBox.innerHTML = alertHtml(gsaData, { open: gsaOpen });
+    gsaBox.hidden = !gsaData.count;
+  } catch (e) {
+    // 只是狀態列：讀取失敗不跳 toast、不擋後台其他功能
+    console.error('gcal-sync-failures', e);
+    gsaBox.hidden = true;
+  }
+}
+gsaBox.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  if (btn.id === 'gsa-toggle') {
+    gsaOpen = !gsaOpen;
+    // 原地切換（不重畫）：重畫會把送出中的按鈕換成可再按的新按鈕，也會讓螢幕閱讀器重念整段
+    const body = document.getElementById('gsa-body');
+    if (body) body.hidden = !gsaOpen;
+    btn.textContent = gsaOpen ? '收起' : '看原因';
+    btn.setAttribute('aria-expanded', gsaOpen ? 'true' : 'false');
+  } else if (btn.id === 'gsa-retry') {
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '送出中…';
+    try {
+      const { retried } = await api('/api/admin/gcal-sync-failures/retry', { method: 'POST' });
+      toast(`已重新排入 ${retried} 筆，幾分鐘後重新整理看結果`, 'success');
+      gsaOpen = false;
+      await loadGcalSyncAlert();
+      document.getElementById('gsa-toggle')?.focus(); // 原按鈕已被重畫換掉
+    } catch (err) {
+      toast('重新同步失敗，請稍後再試', 'error');
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  }
+});
+
 loadCategories();
 loadCoachesForForm();
 loadTemplates();
@@ -3138,6 +3182,7 @@ loadLineQuota();
 loadNotifs();
 loadCoachMgmt();
 loadBackupSummary();
+loadGcalSyncAlert();
 bindBackupHandlers();
 loadPendingOrders();
 loadConfirmedPayments();

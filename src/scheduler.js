@@ -3,6 +3,7 @@ import { processDeadlines } from './services/courseService.js';
 import { processFailedNotifications } from './services/notifications.js';
 import { runBackup } from './services/backupService.js';
 import { reconcile } from './services/gcalSync.js';
+import { textSyncTick } from './services/gcalTextSync.js';
 import { pullChanges } from './services/gcalPull.js';
 import { processRenewalReminders } from './services/renewalReminderService.js';
 import { rolloverTemplates } from './services/periodService.js';
@@ -65,6 +66,11 @@ export function startScheduler() {
       await reconcile();
     } catch (e) {
       console.error('[scheduler] gcal reconcile error:', e);
+    }
+    try {
+      await textSyncTick();
+    } catch (e) {
+      console.error('[scheduler] gcal text sync error:', e);
     }
   });
 

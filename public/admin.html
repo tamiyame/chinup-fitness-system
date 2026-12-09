@@ -340,6 +340,49 @@ body { visibility: hidden; }
 .lq-seg.on.danger{ background:var(--err-fg); border-color:var(--err-fg); }
 .lq-reset{ margin-top:10px; }
 
+/* ---------- Google 行事曆同步警示列（方角、髮絲線、Dot Rule；只在有失敗時出現） ---------- */
+.gsa{ border:1px solid var(--err-line); background:var(--surface); margin:14px 0 18px; }
+.gsa[hidden]{ display:none; }
+.gsa-head{ display:flex; align-items:center; gap:12px 16px; flex-wrap:wrap; padding:11px 14px; background:var(--err-bg); }
+.gsa-title{ flex:1 1 260px; min-width:0; display:flex; align-items:baseline; gap:10px; font-size:14px; font-weight:700; color:var(--ink); line-height:1.5; text-wrap:pretty; }
+.gsa-title::before{ content:""; flex:none; width:6px; height:6px; background:var(--err-fg); transform:translateY(-2px); }
+.gsa-title b{ font-family:"Archivo","Noto Sans TC",sans-serif; font-weight:800; font-variant-numeric:tabular-nums; color:var(--err-fg); padding:0 2px; }
+.gsa-actions{ display:flex; gap:8px; flex:none; }
+.gsa-btn{
+  font-family:"Noto Sans TC",sans-serif; font-weight:700; font-size:13.5px; letter-spacing:.04em;
+  min-height:36px; padding:0 16px; border-radius:0; border:1px solid var(--neutral-line);
+  background:var(--surface); color:var(--ink-soft); cursor:pointer; white-space:nowrap;
+  transition:background .16s ease, border-color .16s ease, color .16s ease;
+}
+.gsa-btn:hover{ border-color:var(--ink-soft); color:var(--ink); }
+.gsa-btn:focus-visible{ outline:none; box-shadow:0 0 0 3px rgba(56,189,248,.35); }
+.gsa-btn-go{ background:var(--brand-600); border-color:var(--brand-600); color:#fff; }
+.gsa-btn-go:hover{ background:var(--brand-700); border-color:var(--brand-700); color:#fff; }
+.gsa-btn:disabled{ opacity:.55; cursor:default; }
+
+.gsa-body{ border-top:1px solid var(--err-line); }
+.gsa-body[hidden]{ display:none; }
+.gsa-group{ padding:14px 14px 12px; }
+.gsa-group + .gsa-group{ border-top:1px solid var(--line); }
+.gsa-reason{ display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; font-size:15.5px; font-weight:800; color:var(--ink); }
+.gsa-reason span{ font-family:"Archivo","Noto Sans TC",sans-serif; font-weight:800; font-size:11.5px; font-variant-numeric:tabular-nums; color:var(--err-fg); letter-spacing:.04em; }
+.gsa-hint{ margin-top:3px; font-size:13.5px; color:var(--ink-soft); line-height:1.5; text-wrap:pretty; }
+.gsa-raw{ margin-top:4px; font-size:11.5px; color:var(--ink-soft); line-height:1.5; overflow-wrap:anywhere; }
+.gsa-list{ list-style:none; margin:10px 0 0; padding:0; border-top:1px solid var(--line); }
+.gsa-li{ display:grid; grid-template-columns:136px 1fr; gap:12px; align-items:baseline; padding:8px 0; border-bottom:1px solid var(--line); font-size:14px; }
+.gsa-when{ font-family:"Archivo","Noto Sans TC",sans-serif; font-weight:700; font-variant-numeric:tabular-nums; color:var(--ink); white-space:nowrap; }
+.gsa-who{ color:var(--ink-soft); min-width:0; overflow-wrap:anywhere; }
+.gsa-foot{ display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-top:8px; font-size:11.5px; color:var(--ink-soft); font-variant-numeric:tabular-nums; }
+
+@media (max-width:560px){
+  .gsa-head{ padding:12px; }
+  .gsa-title{ flex-basis:100%; }
+  .gsa-actions{ width:100%; }
+  .gsa-btn{ flex:1; min-height:44px; padding:0 10px; }
+  .gsa-group{ padding:13px 12px 11px; }
+  .gsa-li{ grid-template-columns:1fr; gap:1px; }
+}
+
 /* ---------- 按鈕 → 實心俐落、觸控高度 ≥40px、小圓角 ---------- */
 .btn{
   border-radius:0;
@@ -619,6 +662,8 @@ details[open] > summary > .pg-chevron{ transform:rotate(45deg); }
   <div class="flex items-center gap-4 flex-wrap mb-1">
     <h1 class="page-title">課程管理後台</h1>
   </div>
+
+  <div id="gcal-sync-alert" class="gsa" role="status" aria-labelledby="gsa-title" hidden></div>
 
   <!-- ===== 後台分頁 ===== -->
   <div id="admin-tabs" class="flex gap-1 border-b mb-6 overflow-x-auto">
