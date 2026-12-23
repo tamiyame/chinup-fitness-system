@@ -64,6 +64,14 @@ const TEMPLATES = {
     subject: '預約時間已更新 - {{member_name}}',
     body: '🔄 {{member_name}} 的一對一預約已從 {{old_start_at}} 改至 {{start_at}}。',
   },
+  booking_series_rescheduled: {  // 寄給會員（連續預約一次全部改期，整串一則）
+    subject: '{{count}} 堂課程已改期 - {{coach_display_name}}',
+    body: '🔄 您與 {{coach_display_name}} 教練的 {{count}} 堂課程已改期，第一堂改至 {{first_at}}。可至「我的課表」查看全部場次。',
+  },
+  booking_series_rescheduled_coach: {  // 寄給教練（同上；操作者是教練本人時不發）
+    subject: '{{count}} 堂預約已改期 - {{member_name}}',
+    body: '🔄 {{member_name}} 的 {{count}} 堂一對一預約已改期，第一堂從 {{old_first_at}} 改至 {{first_at}}。',
+  },
   booking_cancelled_by_member: {  // 寄給教練
     subject: '會員取消預約 - {{member_name}}',
     body: '⚠️ {{member_name}} 取消了 {{start_at}} 的一對一預約。',

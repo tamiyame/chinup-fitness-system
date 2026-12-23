@@ -722,6 +722,99 @@ export function rescheduleBooking({ bookingId, newStartAt, actorUserId, isAdmin 
   });
 }
 
+// ── 連續預約一次全部改期 ──
+const seriesUpcoming = db.prepare(`
+  SELECT * FROM bookings
+  WHERE recurring_group_id = ? AND coach_id = ? AND member_id = ? AND status = 'confirmed' AND start_at > ?
+  ORDER BY start_at ASC, id ASC
+`);
+const confirmedAtSlot = db.prepare("SELECT id FROM bookings WHERE coach_id = ? AND start_at = ? AND status = 'confirmed'");
+// 清掉 gcal_event_id＝標成「日曆還沒同步」：路由逐筆更新成功會寫回；中途失敗或重啟由 reconcile 補
+const moveSeriesRow = db.prepare('UPDATE bookings SET start_at = ?, end_at = ?, gcal_event_id = NULL WHERE id = ?');
+
+const DAY_MS = 86400_000;
+const dayNumber = (dateStr) => Date.parse(`${dateStr}T00:00:00Z`) / DAY_MS; // UTC 日序，不受機器時區影響
+const dayFromNumber = (n) => new Date(n * DAY_MS).toISOString().slice(0, 10);
+
+/** 算出整串（同串、同教練、同主客人、還沒上的）各堂的去處，不寫入。
+ *  位移以點開的那堂為準：日期移同樣天數、時間統一成新的。留下的 reason：
+ *  conflict＝新時段教練已有預約、past＝新時間已經過了、same＝本來就在新時間。 */
+function planSeries({ bookingId, newStartAt, actorUserId, isAdmin }) {
+  if (typeof newStartAt !== 'string' || !START_AT_RE.test(newStartAt)) throw new ApiError(400, 'invalid_start_at');
+  const [newDate, newTime] = newStartAt.split('T');
+  const newDay = dayNumber(newDate);
+  if (!Number.isFinite(newDay) || dayFromNumber(newDay) !== newDate) throw new ApiError(400, 'invalid_start_at');
+  const b = getBookingStmt.get(bookingId);
+  if (!b) throw new ApiError(404, 'booking_not_found');
+  if (b.status === 'cancelled') throw new ApiError(409, 'already_cancelled');
+  const coach = getCoachStmt.get(b.coach_id);
+  if (!isAdmin && (!coach || coach.user_id !== actorUserId)) throw new ApiError(403, 'forbidden');
+  if (!b.recurring_group_id) throw new ApiError(409, 'not_recurring');
+
+  const now = nowLocal();
+  const shift = newDay - dayNumber(b.start_at.slice(0, 10));
+  const rows = seriesUpcoming.all(b.recurring_group_id, b.coach_id, b.member_id, now);
+  const items = rows.map((r) => ({ row: r, to: `${dayFromNumber(dayNumber(r.start_at.slice(0, 10)) + shift)}T${newTime}` }));
+  const reasons = new Map(); // id → 留下的原因
+  for (const { row, to } of items) {
+    if (to === row.start_at) reasons.set(row.id, 'same');
+    else if (to <= now) reasons.set(row.id, 'past');
+  }
+  // 同一串會互相讓位，但留下的那堂又會擋到別堂 → 反覆算到不再有新的留下（只增不減，必然停）
+  const inSeries = new Set(rows.map((r) => r.id));
+  for (let changed = true; changed;) {
+    changed = false;
+    const claimed = new Set();
+    for (const { row, to } of items) {
+      if (reasons.has(row.id)) continue;
+      const holder = confirmedAtSlot.get(b.coach_id, to)?.id;
+      const blocked = holder != null && (!inSeries.has(holder) || reasons.has(holder));
+      if (blocked || claimed.has(to)) { reasons.set(row.id, 'conflict'); changed = true; } else claimed.add(to);
+    }
+  }
+  return {
+    coach, shift,
+    moving: items.filter(({ row }) => !reasons.has(row.id)),
+    stays: items.filter(({ row }) => reasons.has(row.id))
+      .map(({ row, to }) => ({ id: row.id, from: row.start_at, to, reason: reasons.get(row.id) })),
+    memberName: getUserNameStmt.get(b.member_id)?.name || '',
+  };
+}
+
+/** 整串改期的確認清單：哪些會改、哪些留在原時間。不寫入。 */
+export function previewSeriesReschedule({ bookingId, newStartAt, actorUserId, isAdmin = false }) {
+  const p = planSeries({ bookingId, newStartAt, actorUserId, isAdmin });
+  return { memberName: p.memberName, moves: p.moving.map(({ row, to }) => ({ id: row.id, from: row.start_at, to })), stays: p.stays };
+}
+
+/** 整串改期：在交易裡重算一次再寫入（看清單後才被訂走的時段會留下）。客人、同行、教練各一則總結。 */
+export function rescheduleSeries({ bookingId, newStartAt, actorUserId, isAdmin = false }) {
+  return tx(() => {
+    const { coach, shift, moving, stays } = planSeries({ bookingId, newStartAt, actorUserId, isAdmin });
+    if (!moving.length) throw new ApiError(409, 'nothing_to_move', { stays });
+    // 往後移由晚到早、往前移由早到晚：前面的還沒讓位前不會撞到唯一索引
+    for (const { row, to } of (shift > 0 ? [...moving].reverse() : moving)) moveSeriesRow.run(to, addMinutes(to, 60), row.id);
+    if (coach) {
+      const byCustomer = new Map(); // 主客人＝全部；同行＝有他的那幾堂
+      for (const m of moving) {
+        for (const uid of [m.row.member_id, m.row.member2_id]) {
+          if (uid) byCustomer.set(uid, [...(byCustomer.get(uid) || []), m]);
+        }
+      }
+      for (const [userId, list] of byCustomer) {
+        notify({ userId, sessionId: null, type: 'booking_series_rescheduled',
+          vars: { coach_display_name: coach.display_name, count: list.length, first_at: fmtDateForLine(list[0].to) } });
+      }
+      if (coach.user_id !== actorUserId) {
+        notify({ userId: coach.user_id, sessionId: null, type: 'booking_series_rescheduled_coach',
+          vars: { member_name: partyLabel(moving[0].row), count: moving.length,
+            old_first_at: fmtDateForLine(moving[0].row.start_at), first_at: fmtDateForLine(moving[0].to) } });
+      }
+    }
+    return { ok: true, moved: moving.map(({ row }) => row.id), stays };
+  });
+}
+
 /** 改客人/方案（同教練同時段）：已付款的線上單堂不能改（paid_online_single）→驗新方案(屬新客人、有效)
  *  →釋放舊折扣碼用量→退舊方案(若有；未付款的線上單堂退回後立刻作廢)→舊方案先用檢查→扣新
  *  →更新欄位（轉為方案登錄、已核對、金額＝新方案單價、折扣清空）。任一步失敗整筆回滾。 */
