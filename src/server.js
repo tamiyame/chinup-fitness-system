@@ -1050,8 +1050,8 @@ app.post('/api/coach/bookings/:id/reschedule-series/preview', requireCoach, asyn
 }));
 
 app.patch('/api/coach/bookings/:id/reschedule-series', requireCoach, asyncHandler((req, res) => {
-  const { startAt } = req.body || {};
-  const r = svcRescheduleSeries({ bookingId: Number(req.params.id), newStartAt: startAt, actorUserId: req.user.id, isAdmin: !!req.user.is_admin });
+  const { startAt, fromStartAt } = req.body || {};
+  const r = svcRescheduleSeries({ bookingId: Number(req.params.id), newStartAt: startAt, expectedFrom: fromStartAt ?? null, actorUserId: req.user.id, isAdmin: !!req.user.is_admin });
   syncBookingsUpdate(r.moved); // commit 後副作用：逐筆更新日曆事件、不 await
   res.json(r);
 }));

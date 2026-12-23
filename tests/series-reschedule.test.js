@@ -98,8 +98,14 @@ expect('同一天兩堂、時間統一後會疊在一起 → 先的改、後的�
 });
 expect('預覽：回姓名與每堂去處，不寫入、不通知', () => {
   reset(); const a=mk(at(3,14)), b=mk(at(10,14));
-  assert.deepEqual(pre(a,at(5,16)),{ memberName:'林小安', moves:[{id:a,from:at(3,14),to:at(5,16)},{id:b,from:at(10,14),to:at(12,16)}], stays:[] });
+  assert.deepEqual(pre(a,at(5,16)),{ memberName:'林小安', from:at(3,14), moves:[{id:a,from:at(3,14),to:at(5,16)},{id:b,from:at(10,14),to:at(12,16)}], stays:[] });
   assert.deepEqual([a,b].map(start),[at(3,14),at(10,14)]); assert.deepEqual(notes(m1,'booking_series_rescheduled'),[]);
+});
+expect('看清單時點開的那堂在 14:00、確認前它被移走 → 409 series_changed，整串不動', () => {
+  reset(); const a=mk(at(3,14)), b=mk(at(10,14)); const p=pre(a,at(5,16)); assert.equal(p.from,at(3,14));
+  db.prepare('UPDATE bookings SET start_at=?, end_at=? WHERE id=?').run(at(4,14),at(4,15),a);
+  assert.throws(()=>go(a,at(5,16),{expectedFrom:p.from}),/series_changed/); assert.deepEqual([a,b].map(start),[at(4,14),at(10,14)]);
+  assert.deepEqual(go(a,at(5,16),{expectedFrom:at(4,14)}).moved,[a,b]);
 });
 expect('改掉的標成未同步（gcal_event_id 清空），留下的不動', () => {
   reset(); const a=mk(at(3,14),{ev:'ev-a'}), b=mk(at(10,14),{ev:'ev-b'}); mk(at(12,16),{group:null,member:m2});
@@ -128,7 +134,7 @@ expect('權限與錯誤：預覽和套用都擋', () => {
     assert.throws(()=>f(single,at(5,16)),/not_recurring/);
     assert.throws(()=>f(can,at(5,16)),/already_cancelled/);
     assert.throws(()=>f(99999999,at(5,16)),/booking_not_found/);
-    for (const bad of ['T14:00:00','2090-13-40T14:00:00','2090-02-31T14:00:00',undefined]) assert.throws(()=>f(a,bad),/invalid_start_at/);
+    for (const bad of ['2090-01-05T99:99:00','2090-01-05T24:00:00','T14:00:00','2090-13-40T14:00:00','2090-02-31T14:00:00',undefined]) assert.throws(()=>f(a,bad),/invalid_start_at/);
   }
   assert.equal(start(a),at(3,14));
 });
