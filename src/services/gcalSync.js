@@ -100,6 +100,14 @@ export async function syncBookingUpdate(bookingId) {
   } catch (e) { console.error('[gcal] syncBookingUpdate threw:', e); }
 }
 
+const isConfirmed = db.prepare("SELECT 1 FROM bookings WHERE id = ? AND status = 'confirmed'");
+
+/** 整串改期後呼叫（commit 後、不 await）：一筆做完再下一筆，免得一次送出幾十筆撞到流量限制。
+ *  輪到時已被取消的跳過（PUT 會把剛刪掉的事件救回來）。沒做完就中斷 → gcal_event_id 仍是空的，reconcile 會補。 */
+export async function syncBookingsUpdate(bookingIds) {
+  for (const id of bookingIds) if (isConfirmed.get(id)) await syncBookingUpdate(id);
+}
+
 // ── freebusy → 台北牆鐘區間 ───────────────────────────────────────────
 // 不依賴伺服器 TZ：epoch + 8h 後取 UTC 分量 = 台北牆鐘（台灣無 DST）。
 function taipeiParts(iso) {

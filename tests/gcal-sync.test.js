@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 process.env.GCAL_MOCK = '1';
 const { db } = await import('../src/db/connection.js');
 const { setSetting } = await import('../src/services/discountService.js');
-const { eventIdForBooking, buildEventBody, busyToWallClockMap, syncBookingCreate, syncBookingCancel, reconcile } =
+const { eventIdForBooking, buildEventBody, busyToWallClockMap, syncBookingCreate, syncBookingCancel, syncBookingsUpdate, reconcile } =
   await import('../src/services/gcalSync.js');
 const { __mockCalls } = await import('../src/services/gcalClient.js');
 
@@ -81,4 +81,19 @@ expect('未設 calendar id → 整體停用（syncBookingCreate 不動作）', (
 
 db.exec("DELETE FROM bookings; DELETE FROM coaches; DELETE FROM users WHERE email LIKE 'gs-%'");
 setSetting('gcal_calendar_id', '');
+// ── 整串改期後的逐筆更新 ──
+await expectA('syncBookingsUpdate：照順序一筆做完再下一筆；途中被取消的不更新（免得把已刪的事件救回來）', async () => {
+  const mk = (h, st = 'confirmed') => Number(db.prepare(
+    "INSERT INTO bookings (coach_id, member_id, start_at, end_at, session_type, status) VALUES (?, ?, ?, ?, '1on1', ?)"
+  ).run(coachId, uid, `${date}T${h}:00:00`, `${date}T${Number(h) + 1}:00:00`, st).lastInsertRowid);
+  const a = mk('17'), b = mk('18'), c = mk('19');
+  const from = __mockCalls.length;
+  const p = syncBookingsUpdate([a, b, c]);
+  assert.equal(__mockCalls.length, from + 1); // 第一筆送出後就等它，不會一次全送
+  db.prepare("UPDATE bookings SET status = 'cancelled' WHERE id = ?").run(b);
+  await p;
+  assert.deepEqual(__mockCalls.slice(from).map((x) => [x.fn, x.args.eventId]), [['updateEvent', eventIdForBooking(a)], ['updateEvent', eventIdForBooking(c)]]);
+  assert.equal(db.prepare('SELECT gcal_event_id FROM bookings WHERE id = ?').get(b).gcal_event_id, null);
+});
+
 console.log('[gcal-sync test] done');

@@ -42,6 +42,8 @@ import {
   previewCoachRegister as svcPreviewRegister,
   createCoachRegister as svcCreateRegister,
   rescheduleBooking as svcRescheduleBooking,
+  previewSeriesReschedule as svcPreviewSeriesReschedule,
+  rescheduleSeries as svcRescheduleSeries,
   reassignBooking as svcReassignBooking,
   cancelCoachGroup as svcCancelCoachGroup,
 } from './services/bookingService.js';
@@ -93,7 +95,7 @@ import { createRateLimiter } from './middleware/rateLimit.js';
 import { enqueueMemberBookings, runTextQueue, listFailures, retryFailures } from './services/gcalTextSync.js';
 import { validateDiscount, getOneOnOnePrice, getOneOnTwoPrice, getOneOnOnePriceByType, listDiscountCodes, createDiscountCode, updateDiscountCode, deleteDiscountCode, getSetting, setSetting, getBankInfo, getLineOfficialUrl, getLineOfficialId, getGcalCalendarId, getBookingHourlyCapacity, getGroupOrderExpiryHours, listActiveDiscountCodes } from './services/discountService.js';
 import { isValidPhone, findOrCreateUserByPhone, createCustomerNoPhone } from './services/userService.js';
-import { syncBookingCreate, syncBookingCancel, syncBookingUpdate } from './services/gcalSync.js';
+import { syncBookingCreate, syncBookingCancel, syncBookingUpdate, syncBookingsUpdate } from './services/gcalSync.js';
 import {
   createPackage as svcCreatePackage,
   listPackagesForMember as svcListPackages,
@@ -1038,6 +1040,19 @@ app.patch('/api/coach/bookings/:id/reschedule', requireCoach, asyncHandler((req,
   const { startAt } = req.body || {};
   const r = svcRescheduleBooking({ bookingId: Number(req.params.id), newStartAt: startAt, actorUserId: req.user.id, isAdmin: !!req.user.is_admin });
   syncBookingUpdate(r.bookingId); // 原子刷新（PUT），避免刪→建窗口被反向同步誤判
+  res.json(r);
+}));
+
+// 連續預約一次全部改期：先預覽（哪些會改、哪些撞期留下），確認後才套用；兩者守門相同（service 內）。
+app.post('/api/coach/bookings/:id/reschedule-series/preview', requireCoach, asyncHandler((req, res) => {
+  const { startAt } = req.body || {};
+  res.json(svcPreviewSeriesReschedule({ bookingId: Number(req.params.id), newStartAt: startAt, actorUserId: req.user.id, isAdmin: !!req.user.is_admin }));
+}));
+
+app.patch('/api/coach/bookings/:id/reschedule-series', requireCoach, asyncHandler((req, res) => {
+  const { startAt } = req.body || {};
+  const r = svcRescheduleSeries({ bookingId: Number(req.params.id), newStartAt: startAt, actorUserId: req.user.id, isAdmin: !!req.user.is_admin });
+  syncBookingsUpdate(r.moved); // commit 後副作用：逐筆更新日曆事件、不 await
   res.json(r);
 }));
 
