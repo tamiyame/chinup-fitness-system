@@ -105,7 +105,9 @@ const isConfirmed = db.prepare("SELECT 1 FROM bookings WHERE id = ? AND status =
 /** 整串改期後呼叫（commit 後、不 await）：一筆做完再下一筆，免得一次送出幾十筆撞到流量限制。
  *  輪到時已被取消的跳過（PUT 會把剛刪掉的事件救回來）。沒做完就中斷 → gcal_event_id 仍是空的，reconcile 會補。 */
 export async function syncBookingsUpdate(bookingIds) {
-  for (const id of bookingIds) if (isConfirmed.get(id)) await syncBookingUpdate(id);
+  try {
+    for (const id of bookingIds) if (isConfirmed.get(id)) await syncBookingUpdate(id);
+  } catch (e) { console.error('[gcal] syncBookingsUpdate threw:', e); }
 }
 
 // ── freebusy → 台北牆鐘區間 ───────────────────────────────────────────

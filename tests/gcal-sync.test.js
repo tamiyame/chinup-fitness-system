@@ -79,8 +79,6 @@ expect('未設 calendar id → 整體停用（syncBookingCreate 不動作）', (
   // isGcalEnabled=false → 不呼叫 client、不丟錯
 });
 
-db.exec("DELETE FROM bookings; DELETE FROM coaches; DELETE FROM users WHERE email LIKE 'gs-%'");
-setSetting('gcal_calendar_id', '');
 // ── 整串改期後的逐筆更新 ──
 await expectA('syncBookingsUpdate：照順序一筆做完再下一筆；途中被取消的不更新（免得把已刪的事件救回來）', async () => {
   const mk = (h, st = 'confirmed') => Number(db.prepare(
@@ -96,4 +94,6 @@ await expectA('syncBookingsUpdate：照順序一筆做完再下一筆；途中�
   assert.equal(db.prepare('SELECT gcal_event_id FROM bookings WHERE id = ?').get(b).gcal_event_id, null);
 });
 
+db.exec("DELETE FROM bookings; DELETE FROM coaches; DELETE FROM users WHERE email LIKE 'gs-%'");
+setSetting('gcal_calendar_id', '');
 console.log('[gcal-sync test] done');
