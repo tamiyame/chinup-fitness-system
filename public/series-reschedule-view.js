@@ -16,9 +16,9 @@ export function seriesConfirmHtml({ memberName, moves, stays }) {
     <div id="bke-series-title" class="bke-sub" tabindex="-1">${esc(memberName)}的連續預約，${moves.length ? `${moves.length} 堂會改期：` : '沒有可以改期的堂次'}</div>
     ${moves.length ? list(moves.map((m) => `${fmtWhen(m.from)} → ${fmtWhen(m.to)}`)) : ''}
     ${stays.length ? `<div class="bke-sub">${stays.length} 堂不會改（維持原時間）：</div>${list(stays.map((s) => `${fmtWhen(s.from)}：${stayText(s)}`), ' bke-series-stay')}` : ''}
-    <div class="bke-row bke-series-actions">
-      ${moves.length ? '<button id="bke-series-go" class="btn-primary">確定全部改期</button>' : ''}
-      <button id="bke-series-back" class="btn-secondary">返回</button>
+    <div class="bke-grid">
+      ${moves.length ? '<button type="button" id="bke-series-go" class="bke-btn bke-btn-pri">確定全部改期</button>' : ''}
+      <button type="button" id="bke-series-back" class="bke-btn">返回</button>
     </div>`;
 }
 

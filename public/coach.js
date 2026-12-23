@@ -2,6 +2,7 @@ import { api, fmtDate, dow, toast, getUser, escapeHtml, renderAuthBar } from './
 import { mountPlanPicker, packageFields } from './package-plan-picker.js';
 import { shiftPeriod, periodLabel, heroView, tierView, rowsView, detailItems, DETAIL_PAGE, moreLabel, FOOT_NOTE } from './coach-payroll-view.js';
 import { seriesConfirmHtml, seriesDoneText } from './series-reschedule-view.js';
+import { bookingMenuHtml } from './booking-edit-view.js';
 
 const $ = (id) => document.getElementById(id);
 const DOW_LABELS = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
@@ -1142,23 +1143,28 @@ function renderBkeditBody() {
       <div><b>時段：</b>${bkSlotLabel(b.start_at)}（${tag}）</div>
       <div><b>付款：</b>${paid}　<b>來源：</b>${source}</div>
     </div>
-    <div class="bke-actions">
-      <button id="bke-resched-btn" class="btn-secondary">改時段</button>
-      <button id="bke-reassign-btn" class="btn-secondary">改客人/方案</button>
-      ${b.session_type === '1on2' ? '<button id="bke-mate-btn" class="btn-secondary">設定同行</button>' + (b.member2_id ? '<button id="bke-mate-clear-btn" class="btn-secondary">移除同行</button>' : '') : ''}
-      <button id="bke-cancel-btn" class="btn-danger">取消預約</button>
-      ${b.recurring_group_id ? '<button id="bke-cancel-group-btn" class="btn-danger">取消全部預約</button>' : ''}
-    </div>
-    <div id="bke-panel"></div>`;
+    ${bookingMenuHtml({ sessionType: b.session_type, hasCompanion: !!b.member2_id, recurring: !!b.recurring_group_id })}`;
   $('bke-cancel-btn').onclick = doBkCancel;
-  $('bke-resched-btn').onclick = () => renderBkResched();
-  $('bke-reassign-btn').onclick = renderBkReassign;
+  $('bke-resched-btn').onclick = (e) => toggleBkPanel(e.currentTarget, () => renderBkResched());
+  $('bke-reassign-btn').onclick = (e) => toggleBkPanel(e.currentTarget, renderBkReassign);
   const cg = $('bke-cancel-group-btn'); if (cg) cg.onclick = doBkCancelGroup;
-  const mb = $('bke-mate-btn'); if (mb) mb.onclick = renderBkMate;
+  const mb = $('bke-mate-btn'); if (mb) mb.onclick = (e) => toggleBkPanel(e.currentTarget, renderBkMate);
   const mc = $('bke-mate-clear-btn'); if (mc) mc.onclick = async () => {
     try { await api(`/api/coach/bookings/${b.id}/companion`, { method: 'PATCH', body: { companionId: null } }); toast('已移除同行客人', 'success'); bkeditClose(); renderRegister(); }
     catch (e) { toast(`失敗：${e.message}`, 'error'); }
   };
+}
+
+// 點一行 → 內容在那一行下面展開，再點一次收合；同時只開一個。
+function toggleBkPanel(btn, render) {
+  const panel = $('bke-panel'), wasOpen = btn.getAttribute('aria-expanded') === 'true';
+  document.querySelectorAll('#bkedit-body .bke-item[aria-expanded]').forEach((x) => x.setAttribute('aria-expanded', 'false'));
+  panel.innerHTML = ''; panel.hidden = wasOpen;
+  if (wasOpen) return;
+  btn.setAttribute('aria-expanded', 'true');
+  btn.after(panel);
+  render();
+  panel.scrollIntoView({ block: 'nearest' });
 }
 
 async function doBkCancel() {
@@ -1191,12 +1197,12 @@ function renderBkResched(startAt = bkeditBooking.start_at) {
   const day = String(startAt).slice(0, 10);
   const hours = []; for (let h = 6; h <= 22; h++) hours.push(String(h).padStart(2, '0'));
   $('bke-panel').innerHTML = `
-    <div class="bke-sub">改到：</div>
-    <div class="bke-row">
-      <input id="bke-date" type="date" class="form-input" value="${day}" />
-      <select id="bke-hour" class="form-select">${hours.map(h => `<option value="${h}" ${String(startAt).slice(11,13)===h?'selected':''}>${h}:00</option>`).join('')}</select>
-      <button id="bke-resched-go" class="btn-primary">確認改期</button>
-      ${b.recurring_group_id ? '<button id="bke-resched-series" class="btn-secondary">連續預約改期</button>' : ''}
+    <div class="bke-sub">改到</div>
+    <div class="bke-grid">
+      <input id="bke-date" type="date" class="form-input bke-field" aria-label="改到哪一天" value="${day}" />
+      <select id="bke-hour" class="form-select bke-field" aria-label="改到幾點">${hours.map(h => `<option value="${h}" ${String(startAt).slice(11,13)===h?'selected':''}>${h}:00</option>`).join('')}</select>
+      <button type="button" id="bke-resched-go" class="bke-btn bke-btn-pri${b.recurring_group_id ? '' : ' bke-wide'}">確認改期</button>
+      ${b.recurring_group_id ? '<button type="button" id="bke-resched-series" class="bke-btn bke-btn-sec">連續預約改期</button>' : ''}
     </div>`;
   const picked = () => `${$('bke-date').value}T${$('bke-hour').value}:00:00`;
   const sb = $('bke-resched-series'); if (sb) sb.onclick = () => openSeriesConfirm(picked(), sb);
@@ -1221,6 +1227,7 @@ async function openSeriesConfirm(startAt, btn) {
   if (bkeditBooking !== b || !btn.isConnected) return; // 等的時候視窗關了或切到別的面板 → 不畫
   $('bke-panel').innerHTML = seriesConfirmHtml(plan);
   $('bke-series-title').focus();
+  $('bke-panel').scrollIntoView({ block: 'nearest' }); // 清單長，手機上要讓「確定全部改期」看得到
   const back = $('bke-series-back'), go = $('bke-series-go');
   back.onclick = () => renderBkResched(startAt);
   if (!go) return;
@@ -1242,10 +1249,10 @@ function renderBkReassign() {
   const b = bkeditBooking;
   let picked = null; // {id,name,phone}
   $('bke-panel').innerHTML = `
-    <div class="bke-sub">改指定客人/方案：</div>
-    <input id="bke-search" class="form-input" placeholder="搜尋客人姓名或電話…" autocomplete="off" />
+    <div class="bke-sub">改指定客人/方案</div>
+    <input id="bke-search" class="form-input bke-field" placeholder="搜尋客人姓名或電話…" autocomplete="off" />
     <div id="bke-results" class="regm-results"></div>
-    <div id="bke-pkg"></div>`;
+    <div id="bke-pkg" class="bke-stack"></div>`;
   const search = $('bke-search'); let t = null;
   search.addEventListener('input', () => {
     clearTimeout(t); const q = search.value.trim();
@@ -1253,15 +1260,17 @@ function renderBkReassign() {
     t = setTimeout(async () => {
       try {
         const list = await api(`/api/coach/customers/search?q=${encodeURIComponent(q)}`);
+        if (!search.isConnected) return; // 等的時候這一行已收合或切到別行
         $('bke-results').innerHTML = list.length ? list.map(u => `<div class="regm-result" data-id="${u.id}">${escapeHtml(u.name)} <span class="regm-sub">${escapeHtml(u.phone || '')}</span></div>`).join('') : '<div class="regm-sub" style="padding:6px;">查無客人</div>';
         $('bke-results').querySelectorAll('.regm-result').forEach(r => r.addEventListener('click', async () => {
           picked = list.find(u => u.id === Number(r.dataset.id));
           $('bke-results').innerHTML = ''; search.value = picked.name;
           const all = await api(`/api/coach/packages?memberId=${picked.id}`);
+          if (!search.isConnected) return;
           const valid = sortPkgsOldFirst(all.filter(p => p.is_valid));
           if (!valid.length) { $('bke-pkg').innerHTML = '<div class="regm-sub" style="color:var(--warn-fg);">此客人沒有可用方案，請先於會員管理或登錄彈窗開方案。</div>'; return; }
           const PT = { '1on1': '一對一', '1on2': '一對二' };
-          $('bke-pkg').innerHTML = `<select id="bke-pkgsel" class="form-select">${valid.map(p => `<option value="${p.id}"${pkgLocked(p) ? ' disabled' : ''}>${PT[p.session_type] || escapeHtml(p.session_type)}・剩 ${escapeHtml(String(p.remaining_sessions))}/${escapeHtml(String(p.total_sessions))}${pkgLocked(p) ? '・' + PKG_LOCKED_NOTE : ''}${p.source === 'online' ? '・線上單堂' : ''}</option>`).join('')}</select><button id="bke-reassign-go" class="btn-primary" style="margin-top:6px;">確認改指定</button>`;
+          $('bke-pkg').innerHTML = `<select id="bke-pkgsel" class="form-select bke-field" aria-label="選方案">${valid.map(p => `<option value="${p.id}"${pkgLocked(p) ? ' disabled' : ''}>${PT[p.session_type] || escapeHtml(p.session_type)}・剩 ${escapeHtml(String(p.remaining_sessions))}/${escapeHtml(String(p.total_sessions))}${pkgLocked(p) ? '・' + PKG_LOCKED_NOTE : ''}${p.source === 'online' ? '・線上單堂' : ''}</option>`).join('')}</select><button type="button" id="bke-reassign-go" class="bke-btn bke-btn-pri">確認改指定</button>`;
           $('bke-reassign-go').onclick = async () => {
             try {
               await api(`/api/coach/bookings/${b.id}/reassign`, { method: 'PATCH', body: { memberId: picked.id, packageId: Number($('bke-pkgsel').value) } });
@@ -1269,7 +1278,7 @@ function renderBkReassign() {
             } catch (e) { const m = { package_invalid: '方案已失效/用罄', older_package_first: '同類型較早買的方案還有堂數，請先用完舊方案', package_member_mismatch: '方案不屬此客人', package_depleted: '方案堂數不足', paid_online_single: '這堂線上預約已付款，不能直接改客人或方案。要改請先取消（會保留 1 堂），或由管理者退款。', forbidden: '無權限' }; toast(m[e.data?.error] || `失敗：${e.message}`, 'error'); }
           };
         }));
-      } catch (e) { $('bke-results').innerHTML = `<div class="regm-sub" style="color:#dc2626;padding:6px;">${escapeHtml(e.message)}</div>`; }
+      } catch (e) { if (search.isConnected) $('bke-results').innerHTML = `<div class="regm-sub" style="color:#dc2626;padding:6px;">${escapeHtml(e.message)}</div>`; }
     }, 250);
   });
 }
@@ -1277,8 +1286,8 @@ function renderBkReassign() {
 function renderBkMate() {
   const b = bkeditBooking;
   $('bke-panel').innerHTML = `
-    <div class="bke-sub">設定同行客人：</div>
-    <input id="bke-mate-search" class="form-input" placeholder="搜尋客人姓名或電話…" autocomplete="off" />
+    <div class="bke-sub">設定同行客人</div>
+    <input id="bke-mate-search" class="form-input bke-field" placeholder="搜尋客人姓名或電話…" autocomplete="off" />
     <div id="bke-mate-results" class="regm-results"></div>`;
   const search = $('bke-mate-search'); let t = null;
   search.addEventListener('input', () => {
@@ -1287,6 +1296,7 @@ function renderBkMate() {
     t = setTimeout(async () => {
       try {
         const list = await api(`/api/coach/customers/search?q=${encodeURIComponent(q)}`);
+        if (!search.isConnected) return; // 等的時候這一行已收合或切到別行
         $('bke-mate-results').innerHTML = list.length ? list.map(u => `<div class="regm-result" data-id="${u.id}">${escapeHtml(u.name)} <span class="regm-sub">${escapeHtml(u.phone || '')}</span></div>`).join('') : '<div class="regm-sub" style="padding:6px;">查無客人</div>';
         $('bke-mate-results').querySelectorAll('.regm-result').forEach(r => r.addEventListener('click', async () => {
           const picked = list.find(u => u.id === Number(r.dataset.id));
@@ -1298,7 +1308,7 @@ function renderBkMate() {
             toast(m[e.data?.error] || `失敗：${e.message}`, 'error');
           }
         }));
-      } catch (e) { $('bke-mate-results').innerHTML = `<div class="regm-sub" style="color:#dc2626;padding:6px;">${escapeHtml(e.message)}</div>`; }
+      } catch (e) { if (search.isConnected) $('bke-mate-results').innerHTML = `<div class="regm-sub" style="color:#dc2626;padding:6px;">${escapeHtml(e.message)}</div>`; }
     }, 250);
   });
 }
@@ -1390,7 +1400,7 @@ function renderRegmMate(pkg) {
   if (!pkg || pkg.session_type !== '1on2') { box.innerHTML = ''; regmCompanion = null; return; }
   if (regmCompanion) {
     box.innerHTML = `<label class="regm-label">同行客人（選填）</label>
-      <div class="regm-sub">已選：<strong>${escapeHtml(regmCompanion.name)}</strong> ${escapeHtml(regmCompanion.phone || '')} <button id="regm-mate-clear" class="btn-secondary" style="margin-left:6px;">移除</button></div>`;
+      <div class="regm-mate-set"><span>已選：<strong>${escapeHtml(regmCompanion.name)}</strong> ${escapeHtml(regmCompanion.phone || '')}</span><button type="button" id="regm-mate-clear" class="bke-btn">移除</button></div>`;
     $('regm-mate-clear').onclick = () => { regmCompanion = null; renderRegmMate(pkg); };
     return;
   }
@@ -1406,10 +1416,10 @@ function renderRegmMate(pkg) {
         const list = (await api(`/api/coach/customers/search?q=${encodeURIComponent(q)}`)).filter(u => !regmCustomer || u.id !== regmCustomer.id);
         if (!list.length) {
           const isDigits = /^\d+$/.test(q);
-          $('regm-mate-results').innerHTML = `<div style="display:grid;gap:6px;padding:6px 0;"><div class="regm-sub">查無此客人，可直接新增：</div>
+          $('regm-mate-results').innerHTML = `<div class="regm-newc"><div class="regm-sub">查無此客人，可直接新增：</div>
             <input id="regm-mate-newname" class="form-input" placeholder="姓名" value="${escapeHtml(isDigits ? '' : q)}" autocomplete="off" />
             <input id="regm-mate-newphone" class="form-input" placeholder="電話（選填）" value="${escapeHtml(isDigits ? q : '')}" inputmode="numeric" autocomplete="off" />
-            <button id="regm-mate-create" class="btn-primary">新增同行客人</button></div>`;
+            <button id="regm-mate-create" type="button" class="bke-btn bke-btn-pri">新增同行客人</button></div>`;
           $('regm-mate-create').onclick = async () => {
             const name = $('regm-mate-newname').value.trim(); const phone = $('regm-mate-newphone').value.trim();
             if (!name) { toast('請填姓名', 'error'); return; }
@@ -1430,11 +1440,11 @@ function renderRegmNewCustomer(query) {
   const nameVal = isDigits ? '' : query;
   const phoneVal = isDigits ? query : '';
   $('regm-results').innerHTML = `
-    <div style="display:grid;gap:6px;padding:6px 0;">
+    <div class="regm-newc">
       <div class="regm-sub">查無此客人，可直接新增：</div>
       <input id="regm-newc-name" class="form-input" placeholder="姓名" value="${escapeHtml(nameVal)}" autocomplete="off" />
       <input id="regm-newc-phone" class="form-input" placeholder="電話（選填，可之後再補）" value="${escapeHtml(phoneVal)}" inputmode="numeric" autocomplete="off" />
-      <button id="regm-newc-create" class="btn-primary">新增客人</button>
+      <button id="regm-newc-create" type="button" class="bke-btn bke-btn-pri">新增客人</button>
     </div>`;
   $('regm-newc-create').onclick = async () => {
     const name = $('regm-newc-name').value.trim();
@@ -1459,19 +1469,19 @@ function regmNewPkgFormHtml() {
   if (regmPlans.length) return `
       <div class="regm-newpkg">
         <div id="regm-np-picker" class="regm-np-picker"></div>
-        <input id="regm-np-expiry" class="form-input" type="date" />
-        <select id="regm-np-discount" class="form-select"></select>
-        <button id="regm-np-create" class="btn-primary">建立方案</button>
+        <input id="regm-np-expiry" class="form-input" type="date" aria-label="到期日（可空）" />
+        <select id="regm-np-discount" class="form-select" aria-label="折扣碼"></select>
+        <button id="regm-np-create" type="button" class="bke-btn bke-btn-pri">建立方案</button>
       </div>`;
   return `
       <div class="regm-newpkg">
         <select id="regm-np-type" class="form-select"><option value="1on1">一對一</option><option value="1on2">一對二</option></select>
         <input id="regm-np-total" class="form-input" type="number" min="1" placeholder="堂數" />
         <input id="regm-np-unit" class="form-input" type="number" min="0" placeholder="每堂單價（可空）" />
-        <input id="regm-np-expiry" class="form-input" type="date" />
-        <select id="regm-np-discount" class="form-select"></select>
+        <input id="regm-np-expiry" class="form-input" type="date" aria-label="到期日（可空）" />
+        <select id="regm-np-discount" class="form-select bke-wide" aria-label="折扣碼"></select>
         <div id="regm-np-calc" class="regm-sub" style="grid-column:1/-1;"></div>
-        <button id="regm-np-create" class="btn-primary">建立方案</button>
+        <button id="regm-np-create" type="button" class="bke-btn bke-btn-pri">建立方案</button>
       </div>`;
 }
 function bindRegmNewPkgForm(onCreated) {
@@ -1534,12 +1544,18 @@ function bindRegmPlanForm(onCreated) {
         else {   // 沒有啟用中的套裝了 → 整個重畫成舊表單（保留「＋ 新增方案」展開狀態）
           const boxOpen = document.getElementById('regm-np-box') && !$('regm-np-box').classList.contains('hidden');
           renderRegmPicked();
-          if (boxOpen) $('regm-np-box').classList.remove('hidden');
+          if (boxOpen) openRegmNewPkg(true);
           return;
         }
       } else toast(`建立失敗：${e.message}`, 'error');
     } finally { const b = document.getElementById('regm-np-create'); if (b) b.disabled = false; }
   };
+}
+
+/** 展開／收合「新增方案」那一行。 */
+function openRegmNewPkg(open) {
+  $('regm-np-box').classList.toggle('hidden', !open);
+  $('regm-np-toggle').setAttribute('aria-expanded', String(open));
 }
 
 function renderRegmPicked() {
@@ -1557,43 +1573,43 @@ function renderRegmPicked() {
     return `<option value="${p.id}"${pkgLocked(p) ? ' disabled' : ''}>${PKG_TYPE[p.session_type] || escapeHtml(p.session_type)}・剩 ${escapeHtml(String(p.remaining_sessions))}/${escapeHtml(String(p.total_sessions))}・${unit}${p.expires_at ? '・到期 ' + escapeHtml(p.expires_at) : ''}${pkgLocked(p) ? '・' + PKG_LOCKED_NOTE : ''}${p.source === 'online' ? '・線上單堂' : ''}</option>`;
   }).join('');
   picked.innerHTML = `
-    <div class="regm-pkg-head">
-      <label class="regm-label">選擇方案</label>
-      <button id="regm-np-toggle" class="btn-secondary btn-sm" type="button">＋ 新增方案</button>
-    </div>
-    <div id="regm-np-box" class="hidden">${regmNewPkgFormHtml()}</div>
+    <label class="regm-label" for="regm-pkg">選擇方案</label>
     <select id="regm-pkg" class="form-select">${opts}</select>
     ${regmPackages.some(pkgLocked) ? '<div class="regm-sub">同類型的方案從最早買的開始用，用完才能選下一筆。</div>' : ''}
+    <div class="bke-menu regm-menu">
+    <button type="button" id="regm-np-toggle" class="bke-item" aria-expanded="false" aria-controls="regm-np-box">新增方案<i class="bke-chev" aria-hidden="true"></i></button>
+    <div id="regm-np-box" class="bke-panel hidden">${regmNewPkgFormHtml()}</div>
     <label class="regm-check"><input id="regm-rec-on" type="checkbox" /> 開啟循環</label>
-    <div id="regm-rec" class="regm-rec hidden">
+    <div id="regm-rec" class="bke-panel regm-rec hidden">
       <div class="regm-rec-row">
-        <select id="regm-freq" class="form-select">
+        <select id="regm-freq" class="form-select regm-rec-all" aria-label="多久一次">
           <option value="daily">每天</option><option value="weekly" selected>每週</option>
           <option value="monthly">每月</option><option value="yearly">每年</option><option value="custom">自訂</option>
         </select>
       </div>
       <div id="regm-custom" class="regm-rec-row hidden">
-        <span>每</span><input id="regm-interval" class="form-input regm-num" type="number" min="1" value="1" />
-        <select id="regm-unit" class="form-select"><option value="weekly">週</option><option value="daily">天</option><option value="monthly">月</option><option value="yearly">年</option></select>
+        <span>每</span><input id="regm-interval" class="form-input" aria-label="間隔" type="number" min="1" value="1" />
+        <select id="regm-unit" class="form-select" aria-label="間隔單位"><option value="weekly">週</option><option value="daily">天</option><option value="monthly">月</option><option value="yearly">年</option></select>
       </div>
       <div id="regm-weekdays" class="regm-weekdays hidden"></div>
       <div class="regm-rec-row">
         <label class="regm-radio"><input type="radio" name="regm-end" value="count" checked /> 共</label>
-        <input id="regm-count" class="form-input regm-num" type="number" min="1" max="52" value="10" /> 次
+        <input id="regm-count" class="form-input" aria-label="共幾次" type="number" min="1" max="52" value="10" /><span>次</span>
         <label class="regm-radio"><input type="radio" name="regm-end" value="date" /> 到</label>
-        <input id="regm-enddate" class="form-input" type="date" disabled />
+        <input id="regm-enddate" class="form-input regm-rec-rest" aria-label="到哪一天" type="date" disabled />
       </div>
     </div>
+    </div>
     <div id="regm-preview" class="regm-preview"></div>
-    <div class="regm-actions">
-      <button id="regm-preview-btn" class="btn-secondary">預覽</button>
-      <button id="regm-submit" class="btn-primary">確認登錄</button>
+    <div class="bke-grid">
+      <button type="button" id="regm-preview-btn" class="bke-btn">預覽</button>
+      <button type="button" id="regm-submit" class="bke-btn bke-btn-pri">確認登錄</button>
     </div>`;
   const sel = $('regm-pkg');
   if (regmPackageId && regmPackages.some(p => p.id === regmPackageId)) sel.value = String(regmPackageId);
   sel.onchange = () => { regmPackageId = Number(sel.value); renderRegmMate(regmPackages.find(p => p.id === regmPackageId)); };
   regmPackageId = Number(sel.value);
-  $('regm-np-toggle').onclick = () => $('regm-np-box').classList.toggle('hidden');
+  $('regm-np-toggle').onclick = () => openRegmNewPkg($('regm-np-box').classList.contains('hidden'));
   bindRegmNewPkgForm((pkg) => loadRegmPackages(pkg));
   // 週幾勾選（預設循環起始日的星期）
   const wdWrap = $('regm-weekdays');

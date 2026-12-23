@@ -1222,37 +1222,70 @@ details.session-row summary:hover { background: #f8faf9; }
 .regm-close{position:absolute;top:12px;right:14px;background:none;border:none;font-size:20px;color:#94a3b8;cursor:pointer;}
 .regm-title{font-weight:700;margin-bottom:12px;}
 .regm-slot{font-size:14px;margin-bottom:10px;}
-.regm-label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px;}
-.regm-pkg-head{display:flex;align-items:center;justify-content:space-between;gap:8px;}
-.regm-pkg-head .regm-label{margin-bottom:0;}
+.regm-label{display:block;font-size:13px;font-weight:600;margin:12px 0 8px;}
 .regm-input{width:100%;}
 .regm-results{max-height:160px;overflow-y:auto;}
 .regm-result{padding:6px 8px;border-bottom:1px solid #f1f5f9;cursor:pointer;font-size:14px;}
 .regm-result:hover{background:#f0f9ff;}
 .regm-sub{font-size:12px;color:#64748b;}
-.regm-nopkg{font-size:13px;color:#b45309;margin:10px 0 6px;}
-.regm-newpkg{display:grid;grid-template-columns:1fr 1fr;gap:6px;}
+.regm-newc{display:grid;gap:8px;padding:8px 0 0;}
+.regm-results:has(.regm-newc){max-height:none;overflow:visible;}  /* 新增客人的表單不要被截掉 */
+.regm-nopkg{font-size:13px;color:#b45309;margin:12px 0 8px;}
+.regm-newpkg{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
 .regm-newpkg button{grid-column:1/-1;}
-.regm-check{display:flex;align-items:center;gap:6px;margin:10px 0;font-size:14px;cursor:pointer;}
-.regm-rec{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;margin-bottom:10px;}
-.regm-rec-row{display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap;}
-.regm-num{width:64px;}
-.regm-weekdays{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;}
-.regm-wd{font-size:13px;display:flex;align-items:center;gap:3px;}
-.regm-radio{display:flex;align-items:center;gap:4px;font-size:13px;}
-.regm-preview{max-height:180px;overflow-y:auto;margin:10px 0;font-size:13px;}
+/* 新增方案、開啟循環：跟編輯預約同一套，一行一個、在下面展開 */
+.regm-menu{margin-top:12px;}
+.regm-check{display:flex;align-items:center;gap:8px;min-height:48px;border-bottom:1px solid var(--line);font-size:14px;font-weight:700;letter-spacing:.02em;cursor:pointer;}
+.regm-check:has(input:checked){color:var(--brand-700);border-bottom-color:transparent;}
+.regm-check input,.regm-wd input,.regm-radio input{width:16px;height:16px;margin:0;accent-color:var(--brand-700);}
+.regm-rec{display:grid;gap:8px;font-size:14px;}
+.regm-rec-row{display:grid;grid-template-columns:48px 1fr 1fr;gap:8px;align-items:center;}
+.regm-rec-all{grid-column:1/-1;}
+.regm-rec-rest{grid-column:2/-1;}
+.regm-weekdays{display:grid;grid-template-columns:repeat(7,1fr);}
+.regm-wd{display:flex;align-items:center;justify-content:center;gap:4px;min-height:44px;cursor:pointer;}
+.regm-radio{display:flex;align-items:center;gap:6px;min-height:44px;cursor:pointer;}
+.regm-mate-set{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;}
+.regm-mate-set .bke-btn{padding:0 16px;}
+.regm-preview{max-height:180px;overflow-y:auto;margin:16px 0;font-size:13px;font-variant-numeric:tabular-nums;}
+.regm-preview:empty{margin:0 0 16px;}
 .regm-occ{padding:2px 0;}
 .regm-ok{color:#166534;}.regm-conflict,.regm-depleted,.regm-no_date{color:#b45309;}
-.regm-actions{display:flex;gap:8px;justify-content:flex-end;}
 .bke-detail{font-size:13px;line-height:1.7;margin-bottom:12px;}
-.bke-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;}
-.bke-sub{font-size:13px;font-weight:600;margin:8px 0 4px;}
-.bke-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;}
+/* 編輯預約、登錄預約（C 清單列）：一個動作一行，點了在那一行下面展開。視窗裡的按鈕一律 14px/700、直角 */
+.bke-menu{border-top:1px solid var(--line);}
+.bke-item{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:48px;padding:0 4px 0 0;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;color:var(--ink);font-family:inherit;font-size:14px;font-weight:700;letter-spacing:.02em;text-align:left;cursor:pointer;transition:color 160ms ease;}
+.bke-item-danger{color:var(--err-fg);}
+.bke-item:last-child{border-bottom:0;margin-bottom:-10px;}
+.bke-item[aria-expanded="true"]{color:var(--brand-700);border-bottom-color:transparent;}
+.bke-chev{flex:none;width:8px;height:8px;margin-right:4px;border-right:2px solid var(--ink-mute);border-bottom:2px solid var(--ink-mute);transform:rotate(-45deg);}
+[aria-expanded="true"]>.bke-chev{border-color:var(--brand-700);transform:rotate(45deg);}
+.bke-panel{padding:4px 0 16px;border-bottom:1px solid var(--line);}
+.bke-sub{font-size:13px;font-weight:600;margin:0 0 8px;}
+.bke-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.bke-wide{grid-column:1/-1;}
+.bke-stack{display:grid;gap:8px;}
+.bke-stack:not(:empty){margin-top:8px;}
+.bke-btn{display:flex;align-items:center;justify-content:center;min-width:0;height:44px;padding:0 8px;background:var(--surface);border:1px solid #cbd5e1;border-radius:0;color:var(--ink);font-family:inherit;font-size:14px;font-weight:700;letter-spacing:.02em;white-space:nowrap;cursor:pointer;transition:background-color 160ms ease,color 160ms ease;}
+.bke-btn-pri{background:var(--brand-700);border-color:var(--brand-700);color:#fff;}
+.bke-btn-sec{border-color:var(--brand-700);color:var(--brand-700);}
+.bke-btn:disabled{background:#e2e8f0;border-color:#e2e8f0;color:#64748b;cursor:not-allowed;}
+.bke-item:focus-visible,.bke-btn:focus-visible{outline:2px solid var(--brand-700);outline-offset:2px;}
+@media (hover:hover){
+  .bke-item:hover{color:var(--brand-700);}
+  .bke-item-danger:hover{color:var(--err-fg);text-decoration:underline;text-underline-offset:4px;}
+  .bke-btn:not(:disabled):hover{background:#f1f5f9;}
+  .bke-btn-sec:not(:disabled):hover{background:var(--brand-50);}
+  .bke-btn-pri:not(:disabled):hover{background:var(--brand-900);border-color:var(--brand-900);}
+}
+/* 16px：iPhone 點輸入框時畫面才不會自動放大 */
+.bke-field,:where(#regm-body) .form-input,:where(#regm-body) .form-select{min-width:0;height:44px;padding:0 10px;border-color:#cbd5e1;border-radius:0;font-size:16px;font-variant-numeric:tabular-nums;}
+select.bke-field,:where(#regm-body) .form-select{padding:0 6px;}  /* 下拉自己有 4px 內距，扣掉才會跟輸入框的字對齊 */
+.bke-field::placeholder,:where(#regm-body) .form-input::placeholder{font-size:14px;}
+@media (max-width:359px){.regm-overlay{padding:8px;}}  /* 最窄的手機讓出寬度，日期與方案金額才放得下 */
 /* 高度停在第 8 列的一半：超過時看得出還能往下捲 */
-.bke-series{list-style:none;margin:0;padding:0;max-height:calc(7.5 * 1.8em);overflow-y:auto;font-size:13px;line-height:1.8;font-variant-numeric:tabular-nums;border-top:1px solid var(--line);border-bottom:1px solid var(--line);}
-.bke-series-stay{color:#b45309;}
-.bke-series-actions{margin-top:12px;}
-.bke-series-actions .btn-primary{padding:8px 16px;font-size:14px;font-weight:600;}
+.bke-series{list-style:none;margin:0 0 12px;padding:0;max-height:calc(7.5 * 1.8em);overflow-y:auto;font-size:13px;line-height:1.8;font-variant-numeric:tabular-nums;border-top:1px solid var(--line);border-bottom:1px solid var(--line);}
+.bke-series-stay{color:var(--warn-fg);}
 #bke-series-title:focus{outline:none;}
 
 /* 我的課表：統計列（已上課／請假／即將到來）· 置於我的方案卡片容器之前 */
@@ -1285,3 +1318,7 @@ details.session-row summary:hover { background: #f8faf9; }
 
 /* 教練登錄彈窗：新增方案的選法佔滿兩欄格線整列 */
 .regm-newpkg .regm-np-picker{grid-column:1/-1;}
+/* 登錄視窗裡的類型按鈕跟同視窗其他按鈕一致（後台套裝側欄維持原樣） */
+#regm-body .pp-opt{border-color:#cbd5e1;border-radius:0;color:var(--ink);font-family:inherit;font-size:14px;letter-spacing:.02em;}
+#regm-body .pp-opt[aria-checked="true"]{border-color:transparent;box-shadow:inset 0 0 0 2px var(--brand-700);color:var(--brand-700);font-weight:700;}
+#regm-body .pp-custom{margin-top:8px;}
