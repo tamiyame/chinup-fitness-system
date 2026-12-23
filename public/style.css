@@ -1248,9 +1248,11 @@ details.session-row summary:hover { background: #f8faf9; }
 .bke-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;}
 .bke-sub{font-size:13px;font-weight:600;margin:8px 0 4px;}
 .bke-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;}
-.bke-series{list-style:none;margin:0;padding:0;max-height:180px;overflow-y:auto;font-size:13px;line-height:1.8;font-variant-numeric:tabular-nums;}
+/* 高度停在第 8 列的一半：超過時看得出還能往下捲 */
+.bke-series{list-style:none;margin:0;padding:0;max-height:calc(7.5 * 1.8em);overflow-y:auto;font-size:13px;line-height:1.8;font-variant-numeric:tabular-nums;border-top:1px solid var(--line);border-bottom:1px solid var(--line);}
 .bke-series-stay{color:#b45309;}
 .bke-series-actions{margin-top:12px;}
+.bke-series-actions .btn-primary{padding:8px 16px;font-size:14px;font-weight:600;}
 #bke-series-title:focus{outline:none;}
 
 /* 我的課表：統計列（已上課／請假／即將到來）· 置於我的方案卡片容器之前 */
