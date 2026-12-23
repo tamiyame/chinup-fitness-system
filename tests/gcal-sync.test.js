@@ -74,11 +74,6 @@ await expectA('reconcile：補建未來 confirmed 無事件者、補刪 cancelle
   assert.equal(db.prepare('SELECT gcal_event_id FROM bookings WHERE id=?').get(bid).gcal_event_id, null);
 });
 
-expect('未設 calendar id → 整體停用（syncBookingCreate 不動作）', () => {
-  setSetting('gcal_calendar_id', '');
-  // isGcalEnabled=false → 不呼叫 client、不丟錯
-});
-
 // ── 整串改期後的逐筆更新 ──
 await expectA('syncBookingsUpdate：照順序一筆做完再下一筆；途中被取消的不更新（免得把已刪的事件救回來）', async () => {
   const mk = (h, st = 'confirmed') => Number(db.prepare(
@@ -92,6 +87,11 @@ await expectA('syncBookingsUpdate：照順序一筆做完再下一筆；途中�
   await p;
   assert.deepEqual(__mockCalls.slice(from).map((x) => [x.fn, x.args.eventId]), [['updateEvent', eventIdForBooking(a)], ['updateEvent', eventIdForBooking(c)]]);
   assert.equal(db.prepare('SELECT gcal_event_id FROM bookings WHERE id = ?').get(b).gcal_event_id, null);
+});
+
+expect('未設 calendar id → 整體停用（syncBookingCreate 不動作）', () => {
+  setSetting('gcal_calendar_id', '');
+  // isGcalEnabled=false → 不呼叫 client、不丟錯
 });
 
 db.exec("DELETE FROM bookings; DELETE FROM coaches; DELETE FROM users WHERE email LIKE 'gs-%'");
