@@ -1071,7 +1071,7 @@ app.patch('/api/coach/bookings/:id/companion', requireCoach, asyncHandler((req, 
   res.json(r);
 }));
 
-// 取消全部預約：取消該筆所屬循環群組（同教練、含過去）的全部預約。requireCoach + service 內擁有權守門。
+// 取消全部預約：取消該筆所屬循環群組（同教練、同客人、含過去）的全部預約。requireCoach + service 內擁有權守門。
 app.post('/api/coach/bookings/:id/cancel-group', requireCoach, asyncHandler((req, res) => {
   const { reason } = req.body || {};
   const r = svcCancelCoachGroup({ bookingId: Number(req.params.id), actorUserId: req.user.id, isAdmin: !!req.user.is_admin, reason: (reason || '').trim() || null });
