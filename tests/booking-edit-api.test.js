@@ -90,6 +90,43 @@ db.prepare("INSERT OR REPLACE INTO auth_sessions (token,user_id,expires_at) VALU
 const g403=Number(insG.run(coachId,m1,`${D}T15:30:00`,`${D}T16:30:00`,pgid,88002).lastInsertRowid);
 const cgF=await req('POST',`/api/coach/bookings/${g403}/cancel-group`,{token:otok,body:{reason:'x'}});
 expect('非該教練的一般教練取消全部 → 403 forbidden',()=>assert.equal(cgF.status,403));
+
+// 連續預約一次全部改期：預覽不寫入、套用、日曆逐筆更新、守門
+const far=(d,h)=>`2090-01-${pad(d)}T${pad(h)}:00:00`; // 2090-01-03 是週二，避開其他案例的時段
+const insS=(d,h,o={})=>Number(insG.run(coachId,o.member||m1,far(d,h),far(d,h+1),pgid,o.group===undefined?88003:o.group).lastInsertRowid);
+const s1=insS(3,14), s2=insS(10,14), s3=insS(17,14); insS(12,16,{member:m2,group:null});
+const sOf=(id)=>({...db.prepare('SELECT start_at, gcal_event_id FROM bookings WHERE id=?').get(id)});
+const calBefore=db.prepare("SELECT value FROM app_settings WHERE key='gcal_calendar_id'").get()?.value;
+db.prepare("INSERT OR REPLACE INTO app_settings (key,value) VALUES ('gcal_calendar_id','bea-cal@group.calendar.google.com')").run();
+const pv=await req('POST',`/api/coach/bookings/${s1}/reschedule-series/preview`,{token,body:{startAt:far(5,16)}});
+expect('整串改期預覽 → 200、列出會改與留下的、不寫入',()=>{
+  assert.equal(pv.status,200); assert.equal(pv.data.memberName,'BEA客1');
+  assert.deepEqual(pv.data.moves,[{id:s1,from:far(3,14),to:far(5,16)},{id:s3,from:far(17,14),to:far(19,16)}]);
+  assert.deepEqual(pv.data.stays,[{id:s2,from:far(10,14),to:far(12,16),reason:'conflict'}]);
+  assert.deepEqual([s1,s2,s3].map(i=>sOf(i).start_at),[far(3,14),far(10,14),far(17,14)]);
+});
+const sF1=await req('POST',`/api/coach/bookings/${s1}/reschedule-series/preview`,{token:otok,body:{startAt:far(5,16)}});
+const sF2=await req('PATCH',`/api/coach/bookings/${s1}/reschedule-series`,{token:otok,body:{startAt:far(5,16)}});
+const sN1=await req('POST',`/api/coach/bookings/${s1}/reschedule-series/preview`,{body:{startAt:far(5,16)}});
+const sN2=await req('PATCH',`/api/coach/bookings/${s1}/reschedule-series`,{body:{startAt:far(5,16)}});
+expect('整串改期：他教練 403、未登入 401（預覽與套用）',()=>assert.deepEqual([sF1,sF2,sN1,sN2].map(r=>r.status),[403,403,401,401]));
+const sC=await req('PATCH',`/api/coach/bookings/${s1}/reschedule-series`,{token,body:{startAt:far(5,16),basis:'x'}});
+expect('整串改期：清單已經過期 → 409 series_changed',()=>{ assert.equal(sC.status,409); assert.equal(sC.data.error,'series_changed'); });
+const sp=await req('PATCH',`/api/coach/bookings/${s1}/reschedule-series`,{token,body:{startAt:far(5,16),basis:pv.data.basis}});
+await new Promise(r=>setTimeout(r,300)); // 日曆更新在回應之後逐筆做
+expect('整串改期 → 200、改了的有新時間、撞期的留原時間',()=>{
+  assert.equal(sp.status,200); assert.deepEqual(sp.data.moved,[s1,s3]); assert.deepEqual(sp.data.stays.map(x=>x.id),[s2]);
+  assert.deepEqual([s1,s2,s3].map(i=>sOf(i).start_at),[far(5,16),far(10,14),far(19,16)]);
+});
+expect('整串改期 → 改了的逐筆更新日曆事件、沒改的不碰',()=>{
+  assert.deepEqual([s1,s2,s3].map(i=>sOf(i).gcal_event_id),['chinupbk'+String(s1).padStart(9,'0'),null,'chinupbk'+String(s3).padStart(9,'0')]);
+});
+const single=insS(24,14,{group:null});
+const sS=await req('PATCH',`/api/coach/bookings/${single}/reschedule-series`,{token,body:{startAt:far(25,14)}});
+expect('單筆預約用整串改期 → 409 not_recurring',()=>{ assert.equal(sS.status,409); assert.equal(sS.data.error,'not_recurring'); });
+if (calBefore==null) db.prepare("DELETE FROM app_settings WHERE key='gcal_calendar_id'").run();
+else db.prepare("INSERT OR REPLACE INTO app_settings (key,value) VALUES ('gcal_calendar_id',?)").run(calBefore);
+
 db.prepare("DELETE FROM bookings WHERE id=?").run(g403);
 db.prepare("DELETE FROM coaches WHERE display_name='bea-other'").run();
 db.prepare("DELETE FROM auth_sessions WHERE token=?").run(otok);

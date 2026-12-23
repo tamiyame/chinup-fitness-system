@@ -5,7 +5,7 @@ const { db } = await import('../src/db/connection.js');
 const { setSetting, getSetting } = await import('../src/services/discountService.js');
 const { __mockCalls, __mockListQueue, __mockUpdateQueue } = await import('../src/services/gcalClient.js');
 const { processEvent, pullChanges } = await import('../src/services/gcalPull.js');
-const { eventIdForBooking, syncBookingUpdate } = await import('../src/services/gcalSync.js');
+const { eventIdForBooking, syncBookingUpdate, syncBookingCreate } = await import('../src/services/gcalSync.js');
 
 function expect(label, fn){ try{fn();console.log(`  ✓ ${label}`);}catch(e){console.log(`  ✗ ${label}`);console.error(e);process.exitCode=1;} }
 const CAL = 'gp-test-cal';
@@ -237,6 +237,34 @@ await syncBookingUpdate(bUpd);
 expect('syncBookingUpdate 其他失敗 → 清 gcal_event_id 交 reconcile 補正', () => {
   assert.equal(getB(bUpd).gcal_event_id, null);
 });
+
+// ── 整串改期後、日曆還在逐筆更新時（gcal_event_id 空＝系統較新、Google 還沒更新）──
+const bPend = mkBooking('2032-06-01T16:00:00');
+db.prepare('UPDATE bookings SET gcal_event_id = NULL WHERE id = ?').run(bPend);
+reset();
+const pendNotifs = notifCount('booking_rescheduled', memberId);
+await processEvent(evOf(bPend, '2032-06-01T14:00:00+08:00', '2032-06-01T15:00:00+08:00'), CAL);
+expect('還沒同步出去的預約 → Google 的舊時間不能蓋回來、不通知、不退回', () => {
+  assert.equal(getB(bPend).start_at, '2032-06-01T16:00:00');
+  assert.equal(notifCount('booking_rescheduled', memberId), pendNotifs);
+  assert.equal(__mockCalls.length, 0);
+});
+const bPastPend = mkBooking('2020-06-01T16:00:00');
+db.prepare('UPDATE bookings SET gcal_event_id = NULL WHERE id = ?').run(bPastPend);
+reset();
+await processEvent(evOf(bPastPend, '2020-06-01T17:00:00+08:00', '2020-06-01T18:00:00+08:00'), CAL);
+expect('上過的堂次沒有補送接手 → 標記是空的也照樣跟著 Google 的拖動', () => assert.equal(getB(bPastPend).start_at, '2020-06-01T17:00:00'));
+for (const [name, call, fn] of [['syncBookingUpdate', syncBookingUpdate, 'updateEvent'], ['syncBookingCreate', syncBookingCreate, 'insertEvent']]) {
+  const bFly = mkBooking(name === 'syncBookingUpdate' ? '2032-06-02T16:00:00' : '2032-06-03T16:00:00');
+  db.prepare('UPDATE bookings SET gcal_event_id = NULL WHERE id = ?').run(bFly);
+  reset();
+  const flying = call(bFly); // 已送出 16:00
+  db.prepare("UPDATE bookings SET start_at = replace(start_at,'T16','T18'), end_at = replace(end_at,'T17','T19') WHERE id = ?").run(bFly); // 回來之前又改到 18:00
+  await flying;
+  expect(`${name}：送出後預約又被改期 → 舊請求成功也不能標成已同步`, () => { assert.equal(callsOf(fn).length, 1); assert.equal(getB(bFly).gcal_event_id, null); });
+  await call(bFly);
+  expect(`${name}：用新時間再送一次 → 標成已同步`, () => assert.equal(getB(bFly).gcal_event_id, eventIdForBooking(bFly)));
+}
 
 // ── token 泵 ──
 setSetting('gcal_sync_token', '');

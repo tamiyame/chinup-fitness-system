@@ -16,7 +16,7 @@ const TOKEN_KEY = 'gcal_sync_token';
 const MAX_PAGES_PER_TICK = 10;
 
 const getBookingForPull = db.prepare(`
-  SELECT b.id, b.status, b.start_at, b.end_at, b.member_id, b.package_id,
+  SELECT b.id, b.status, b.start_at, b.end_at, b.member_id, b.package_id, b.gcal_event_id,
          c.user_id AS coach_user_id, c.display_name AS coach_name, u.name AS member_name
   FROM bookings b JOIN coaches c ON c.id = b.coach_id JOIN users u ON u.id = b.member_id
   WHERE b.id = ?
@@ -81,6 +81,10 @@ export async function processEvent(ev, calId) {
     await deleteEvent(calId, eventIdForBooking(b.id));
     return;
   }
+
+  // 系統這邊的新時間還沒送出去（整串改期逐筆更新中、或更新失敗等 reconcile）→ Google 上的是舊時間，
+  // 不能當成有人拖動；等同步完成，日曆會變成系統的時間。只限還沒上的：上過的 reconcile 不補，略過就永遠不連動了。
+  if (!b.gcal_event_id && b.start_at >= now) return;
 
   const evStart = ev.start?.dateTime ? isoToTaipei(ev.start.dateTime) : null;
   const evEnd = ev.end?.dateTime ? isoToTaipei(ev.end.dateTime) : null;

@@ -27,6 +27,9 @@ const getBookingFull = db.prepare(`
   WHERE b.id = ?
 `);
 const setEventId = db.prepare('UPDATE bookings SET gcal_event_id = ? WHERE id = ?');
+// 寫入成功才標「已同步」，而且要送出的就是現在的時間：送出後預約又被改期的話，日曆上是舊時間，不能標。
+const markSynced = db.prepare('UPDATE bookings SET gcal_event_id = ? WHERE id = ? AND start_at = ?');
+const markSyncedFor = (bookingId, body) => markSynced.run(body.id, bookingId, body.start.dateTime.slice(0, 19));
 
 /** 組事件 body。transparency='transparent'（顯示「有空」）是關鍵：freebusy 只會
  *  抓到店家手動建立（預設忙碌）的活動，系統自己的預約不會誤鎖其他教練的同時段。 */
@@ -63,7 +66,7 @@ export async function syncBookingCreate(bookingId) {
     const body = buildEventBody(bookingId);
     if (!body) return;
     const r = await insertEvent(getGcalCalendarId(), body);
-    if (r.ok) setEventId.run(body.id, bookingId);
+    if (r.ok) markSyncedFor(bookingId, body);
     else console.error('[gcal] insertEvent failed:', bookingId, r.error);
   } catch (e) { console.error('[gcal] syncBookingCreate threw:', e); }
 }
@@ -88,16 +91,26 @@ export async function syncBookingUpdate(bookingId) {
     const body = buildEventBody(bookingId);
     if (!body) return;
     const r = await updateEvent(getGcalCalendarId(), body.id, body);
-    if (r.ok) { setEventId.run(body.id, bookingId); return; }
+    if (r.ok) { markSyncedFor(bookingId, body); return; }
     let err = r.error;
     if (r.status === 404) {
       const i = await insertEvent(getGcalCalendarId(), body);
-      if (i.ok) { setEventId.run(body.id, bookingId); return; }
+      if (i.ok) { markSyncedFor(bookingId, body); return; }
       err = i.error;
     }
     console.error('[gcal] syncBookingUpdate failed:', bookingId, err);
     setEventId.run(null, bookingId);
   } catch (e) { console.error('[gcal] syncBookingUpdate threw:', e); }
+}
+
+const isConfirmed = db.prepare("SELECT 1 FROM bookings WHERE id = ? AND status = 'confirmed'");
+
+/** 整串改期後呼叫（commit 後、不 await）：一筆做完再下一筆，免得一次送出幾十筆撞到流量限制。
+ *  輪到時已被取消的跳過（PUT 會把剛刪掉的事件救回來）。沒做完就中斷 → gcal_event_id 仍是空的，reconcile 會補。 */
+export async function syncBookingsUpdate(bookingIds) {
+  try {
+    for (const id of bookingIds) if (isConfirmed.get(id)) await syncBookingUpdate(id);
+  } catch (e) { console.error('[gcal] syncBookingsUpdate threw:', e); }
 }
 
 // ── freebusy → 台北牆鐘區間 ───────────────────────────────────────────
