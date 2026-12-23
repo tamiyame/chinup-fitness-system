@@ -1,6 +1,7 @@
 import { api, fmtDate, dow, toast, getUser, escapeHtml, renderAuthBar } from './app.js';
 import { mountPlanPicker, packageFields } from './package-plan-picker.js';
 import { shiftPeriod, periodLabel, heroView, tierView, rowsView, detailItems, DETAIL_PAGE, moreLabel, FOOT_NOTE } from './coach-payroll-view.js';
+import { seriesConfirmHtml, seriesDoneText } from './series-reschedule-view.js';
 
 const $ = (id) => document.getElementById(id);
 const DOW_LABELS = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
@@ -1150,7 +1151,7 @@ function renderBkeditBody() {
     </div>
     <div id="bke-panel"></div>`;
   $('bke-cancel-btn').onclick = doBkCancel;
-  $('bke-resched-btn').onclick = renderBkResched;
+  $('bke-resched-btn').onclick = () => renderBkResched();
   $('bke-reassign-btn').onclick = renderBkReassign;
   const cg = $('bke-cancel-group-btn'); if (cg) cg.onclick = doBkCancelGroup;
   const mb = $('bke-mate-btn'); if (mb) mb.onclick = renderBkMate;
@@ -1184,23 +1185,56 @@ async function doBkCancelGroup() {
   }
 }
 
-function renderBkResched() {
+// startAt：從「連續預約改期」的清單返回時帶回剛才選的日期時間；沒帶＝這筆預約現在的時間
+function renderBkResched(startAt = bkeditBooking.start_at) {
   const b = bkeditBooking;
-  const day = String(b.start_at).slice(0, 10);
+  const day = String(startAt).slice(0, 10);
   const hours = []; for (let h = 6; h <= 22; h++) hours.push(String(h).padStart(2, '0'));
   $('bke-panel').innerHTML = `
     <div class="bke-sub">改到：</div>
     <div class="bke-row">
       <input id="bke-date" type="date" class="form-input" value="${day}" />
-      <select id="bke-hour" class="form-select">${hours.map(h => `<option value="${h}" ${String(b.start_at).slice(11,13)===h?'selected':''}>${h}:00</option>`).join('')}</select>
+      <select id="bke-hour" class="form-select">${hours.map(h => `<option value="${h}" ${String(startAt).slice(11,13)===h?'selected':''}>${h}:00</option>`).join('')}</select>
       <button id="bke-resched-go" class="btn-primary">確認改期</button>
+      ${b.recurring_group_id ? '<button id="bke-resched-series" class="btn-secondary">連續預約改期</button>' : ''}
     </div>`;
+  const picked = () => `${$('bke-date').value}T${$('bke-hour').value}:00:00`;
+  const sb = $('bke-resched-series'); if (sb) sb.onclick = () => openSeriesConfirm(picked(), sb);
   $('bke-resched-go').onclick = async () => {
-    const startAt = `${$('bke-date').value}T${$('bke-hour').value}:00:00`;
+    const startAt = picked();
     try {
       await api(`/api/coach/bookings/${b.id}/reschedule`, { method: 'PATCH', body: { startAt } });
       toast('已改期', 'success'); bkeditClose(); renderRegister();
     } catch (e) { const m = { slot_taken: '該時段已被預約', forbidden: '無權限', invalid_start_at: '時間格式錯' }; toast(m[e.data?.error] || `改期失敗：${e.message}`, 'error'); }
+  };
+}
+
+const SERIES_ERR = { forbidden: '無權限', invalid_start_at: '時間格式錯', already_cancelled: '預約已取消', booking_not_found: '查無此預約', not_recurring: '這筆不是連續預約', nothing_to_move: '沒有可以改期的堂次' };
+
+// 連續預約改期：先列出每一堂會改到哪、哪幾堂撞期留下，按「確定全部改期」才真的改。
+async function openSeriesConfirm(startAt, btn) {
+  const b = bkeditBooking;
+  btn.disabled = true;
+  let plan;
+  try { plan = await api(`/api/coach/bookings/${b.id}/reschedule-series/preview`, { method: 'POST', body: { startAt } }); }
+  catch (e) { btn.disabled = false; toast(SERIES_ERR[e.data?.error] || `讀取失敗：${e.message}`, 'error'); return; }
+  if (bkeditBooking !== b || !btn.isConnected) return; // 等的時候視窗關了或切到別的面板 → 不畫
+  $('bke-panel').innerHTML = seriesConfirmHtml(plan);
+  $('bke-series-title').focus();
+  const back = $('bke-series-back'), go = $('bke-series-go');
+  back.onclick = () => renderBkResched(startAt);
+  if (!go) return;
+  go.disabled = true; // 連點兩下時第二下可能落在這顆 → 剛出現的半秒內按不下去
+  setTimeout(() => { go.disabled = false; }, 500);
+  go.onclick = async () => {
+    go.disabled = back.disabled = true;
+    try {
+      const r = await api(`/api/coach/bookings/${b.id}/reschedule-series`, { method: 'PATCH', body: { startAt } });
+      toast(seriesDoneText(r), 'success'); if (bkeditBooking === b) bkeditClose(); renderRegister();
+    } catch (e) {
+      go.disabled = back.disabled = false;
+      toast(SERIES_ERR[e.data?.error] || `改期失敗：${e.message}`, 'error');
+    }
   };
 }
 
