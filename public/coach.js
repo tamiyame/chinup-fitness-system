@@ -1178,10 +1178,10 @@ async function doBkCancel() {
   } catch (e) { toast(`取消失敗：${e.data?.error || e.message}`, 'error'); }
 }
 
-// 取消全部預約：取消這筆所屬循環群組（同教練、含過去）的全部預約。
+// 取消全部預約：取消這筆所屬循環群組（同教練、同客人、含過去）的全部預約；轉給別人的那堂不動。
 async function doBkCancelGroup() {
   const b = bkeditBooking;
-  if (!confirm(`確定取消「${b.member_name}」這筆所屬循環的全部預約？${b.pkg_source === 'online' ? '此循環（含已過去）的所有未取消預約將一併取消；已付款的會各保留 1 堂可改約。' : '此循環（含已過去）的所有未取消預約將一併取消，並回補方案堂數。'}`)) return;
+  if (!confirm(`確定取消「${b.member_name}」這筆所屬循環的全部預約？${b.pkg_source === 'online' ? '這位客人在此循環（含已過去）的所有未取消預約將一併取消；已付款的會各保留 1 堂可改約。' : '這位客人在此循環（含已過去）的所有未取消預約將一併取消，並回補方案堂數。'}`)) return;
   try {
     const r = await api(`/api/coach/bookings/${b.id}/cancel-group`, { method: 'POST', body: { reason: '後台取消（全部）' } });
     toast(`已取消全部預約（${r.cancelled?.length || 0} 筆）`, 'success'); bkeditClose(); renderRegister();

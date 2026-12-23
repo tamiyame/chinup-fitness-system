@@ -119,6 +119,46 @@ expect('cancelCoachGroup：非該教練的一般教練 → 403；範圍鎖教練
   assert.equal(db.prepare("SELECT COUNT(*) c FROM notifications WHERE user_id=? AND type='booking_cancelled_by_shop'").get(m1).c, mNB+1);
   assert.equal(db.prepare("SELECT COUNT(*) c FROM notifications WHERE user_id=? AND type='booking_cancelled_by_shop_coach'").get(cu).c, cNB+1);
 });
+// 業主 2026-12-23：「改客人/方案」轉給別人的那一堂，原客人按「取消全部預約」時要留著
+const mkSeries = (group, pkgId, hours) => hours.map((hh) => Number(db.prepare("INSERT INTO bookings (coach_id,member_id,start_at,end_at,session_type,package_id,paid_at,recurring_group_id) VALUES (?,?,?,?, '1on1', ?, '2026-06-24T00:00:00', ?)").run(coach,m1,`2091-03-05T${pad(hh)}:00:00`,`2091-03-05T${pad(hh+1)}:00:00`,pkgId,group).lastInsertRowid));
+const bkRow = (id) => ({ ...db.prepare('SELECT status, member_id, package_id, start_at, cancelled_at, cancel_reason FROM bookings WHERE id=?').get(id) });
+const cancelMsgs = (uid) => db.prepare("SELECT body FROM notifications WHERE user_id=? AND type='booking_cancelled_by_shop' ORDER BY id").all(uid).map((r) => r.body);
+expect('cancelCoachGroup：轉給別人的那堂留著（不取消、不退對方堂數、不通知對方），原客人的照取消', () => {
+  const pA=freshPkg({memberId:m1,sessionType:'1on1',totalSessions:10,amount:10000}); for(let i=0;i<3;i++) deductOne(pA.id);
+  const pB=freshPkg({memberId:m2,sessionType:'1on1',totalSessions:5,amount:5000});
+  const [first,second,third]=mkSeries(7010,pA.id,[9,10,11]);
+  reassignBooking({ bookingId:first, newMemberId:m2, newPackageId:pB.id, actorUserId:cu }); // 轉走最早那堂：通知對象也不能因此寄錯人
+  const keep=bkRow(first), leftB=getPackage(pB.id).remaining_sessions, msgA=cancelMsgs(m1).length, msgB=cancelMsgs(m2).length;
+  const r=cancelCoachGroup({ bookingId:second, actorUserId:cu });
+  assert.deepEqual(r.cancelled,[second,third]);
+  assert.deepEqual(bkRow(first),keep);
+  assert.equal(keep.status,'confirmed'); assert.equal(keep.member_id,m2);
+  assert.equal(getPackage(pB.id).remaining_sessions,leftB);
+  assert.equal(getPackage(pA.id).remaining_sessions,10); // 轉走時退 1、取消時退 2
+  assert.equal(cancelMsgs(m2).length,msgB);
+  assert.equal(cancelMsgs(m1).length,msgA+1);
+  assert.ok(cancelMsgs(m1).at(-1).includes('共 2 堂'));
+});
+expect('cancelCoachGroup：從轉出去的那堂按 → 只取消那位客人的，原客人的整串不動', () => {
+  const pA=freshPkg({memberId:m1,sessionType:'1on1',totalSessions:10,amount:10000}); for(let i=0;i<3;i++) deductOne(pA.id);
+  const pB=freshPkg({memberId:m2,sessionType:'1on1',totalSessions:5,amount:5000});
+  const [first,second,third]=mkSeries(7011,pA.id,[13,14,15]);
+  reassignBooking({ bookingId:second, newMemberId:m2, newPackageId:pB.id, actorUserId:cu });
+  const r=cancelCoachGroup({ bookingId:second, actorUserId:cu });
+  assert.deepEqual(r.cancelled,[second]);
+  assert.equal(bkRow(first).status,'confirmed'); assert.equal(bkRow(third).status,'confirmed');
+  assert.equal(getPackage(pB.id).remaining_sessions,5);
+});
+expect('cancelCoachGroup：同一位客人只換方案的那堂 → 仍屬這串，一起取消並退到換過的方案', () => {
+  const pA=freshPkg({memberId:m1,sessionType:'1on1',totalSessions:10,amount:10000}); for(let i=0;i<2;i++) deductOne(pA.id);
+  const [first,second]=mkSeries(7012,pA.id,[17,18]);
+  const pC=freshPkg({memberId:m1,sessionType:'1on1',totalSessions:4,amount:4000});
+  reassignBooking({ bookingId:second, newMemberId:m1, newPackageId:pC.id, actorUserId:cu });
+  assert.equal(getPackage(pC.id).remaining_sessions,3);
+  const r=cancelCoachGroup({ bookingId:first, actorUserId:cu });
+  assert.deepEqual(r.cancelled,[first,second]);
+  assert.equal(getPackage(pC.id).remaining_sessions,4);
+});
 expect('cancelCoachGroup：無 recurring_group_id → 只取消這一筆', () => {
   const single=mkBk(m2,'23');
   const r=cancelCoachGroup({ bookingId:single, actorUserId:cu, isAdmin:false });

@@ -903,7 +903,8 @@ export function confirmBookingPaymentGroup({ groupId, actorId }) {
   });
 }
 
-// 取消「全部預約」：取消該筆所屬循環群組、同教練名下、所有 confirmed 預約（含過去）。
+// 取消「全部預約」：取消該筆所屬循環群組、同教練、同主客人的所有 confirmed 預約（含過去）。
+// 用「改客人/方案」轉給別人的那堂仍在同一群組，但屬於別的客人 → 留著（範圍同「連續預約改期」）。
 // 每筆依 settleCancelledBooking 分流（教練開立的回補 1 堂；線上單堂未付款作廢、已付款各留 1 堂）；
 // 整批彙整一則通知。授權：非管理者只能取消自己名下（比照 reschedule/reassign）。
 // 無 recurring_group_id → 退化成只取消這一筆。回 { ok, cancelled:[ids] } 供 route 逐筆刪日曆。
@@ -914,7 +915,7 @@ export function cancelCoachGroup({ bookingId, actorUserId, isAdmin = false, reas
     const coach = getCoachStmt.get(b.coach_id);
     if (!isAdmin && (!coach || coach.user_id !== actorUserId)) throw new ApiError(403, 'forbidden');
     const rows = b.recurring_group_id
-      ? db.prepare("SELECT * FROM bookings WHERE recurring_group_id=? AND coach_id=? AND status='confirmed' ORDER BY start_at ASC").all(b.recurring_group_id, b.coach_id)
+      ? db.prepare("SELECT * FROM bookings WHERE recurring_group_id=? AND coach_id=? AND member_id=? AND status='confirmed' ORDER BY start_at ASC").all(b.recurring_group_id, b.coach_id, b.member_id)
       : (b.status === 'confirmed' ? [b] : []);
     if (!rows.length) throw new ApiError(409, 'already_cancelled');
     const now = nowLocal();
