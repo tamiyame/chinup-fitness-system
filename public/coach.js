@@ -1400,7 +1400,7 @@ function renderRegmMate(pkg) {
   if (!pkg || pkg.session_type !== '1on2') { box.innerHTML = ''; regmCompanion = null; return; }
   if (regmCompanion) {
     box.innerHTML = `<label class="regm-label">同行客人（選填）</label>
-      <div class="regm-sub">已選：<strong>${escapeHtml(regmCompanion.name)}</strong> ${escapeHtml(regmCompanion.phone || '')} <button id="regm-mate-clear" class="btn-secondary" style="margin-left:6px;">移除</button></div>`;
+      <div class="regm-mate-set"><span>已選：<strong>${escapeHtml(regmCompanion.name)}</strong> ${escapeHtml(regmCompanion.phone || '')}</span><button type="button" id="regm-mate-clear" class="bke-btn">移除</button></div>`;
     $('regm-mate-clear').onclick = () => { regmCompanion = null; renderRegmMate(pkg); };
     return;
   }
@@ -1416,10 +1416,10 @@ function renderRegmMate(pkg) {
         const list = (await api(`/api/coach/customers/search?q=${encodeURIComponent(q)}`)).filter(u => !regmCustomer || u.id !== regmCustomer.id);
         if (!list.length) {
           const isDigits = /^\d+$/.test(q);
-          $('regm-mate-results').innerHTML = `<div style="display:grid;gap:6px;padding:6px 0;"><div class="regm-sub">查無此客人，可直接新增：</div>
+          $('regm-mate-results').innerHTML = `<div class="regm-newc"><div class="regm-sub">查無此客人，可直接新增：</div>
             <input id="regm-mate-newname" class="form-input" placeholder="姓名" value="${escapeHtml(isDigits ? '' : q)}" autocomplete="off" />
             <input id="regm-mate-newphone" class="form-input" placeholder="電話（選填）" value="${escapeHtml(isDigits ? q : '')}" inputmode="numeric" autocomplete="off" />
-            <button id="regm-mate-create" class="btn-primary">新增同行客人</button></div>`;
+            <button id="regm-mate-create" type="button" class="bke-btn bke-btn-pri">新增同行客人</button></div>`;
           $('regm-mate-create').onclick = async () => {
             const name = $('regm-mate-newname').value.trim(); const phone = $('regm-mate-newphone').value.trim();
             if (!name) { toast('請填姓名', 'error'); return; }
@@ -1440,11 +1440,11 @@ function renderRegmNewCustomer(query) {
   const nameVal = isDigits ? '' : query;
   const phoneVal = isDigits ? query : '';
   $('regm-results').innerHTML = `
-    <div style="display:grid;gap:6px;padding:6px 0;">
+    <div class="regm-newc">
       <div class="regm-sub">查無此客人，可直接新增：</div>
       <input id="regm-newc-name" class="form-input" placeholder="姓名" value="${escapeHtml(nameVal)}" autocomplete="off" />
       <input id="regm-newc-phone" class="form-input" placeholder="電話（選填，可之後再補）" value="${escapeHtml(phoneVal)}" inputmode="numeric" autocomplete="off" />
-      <button id="regm-newc-create" class="btn-primary">新增客人</button>
+      <button id="regm-newc-create" type="button" class="bke-btn bke-btn-pri">新增客人</button>
     </div>`;
   $('regm-newc-create').onclick = async () => {
     const name = $('regm-newc-name').value.trim();
@@ -1469,19 +1469,19 @@ function regmNewPkgFormHtml() {
   if (regmPlans.length) return `
       <div class="regm-newpkg">
         <div id="regm-np-picker" class="regm-np-picker"></div>
-        <input id="regm-np-expiry" class="form-input" type="date" />
-        <select id="regm-np-discount" class="form-select"></select>
-        <button id="regm-np-create" class="btn-primary">建立方案</button>
+        <input id="regm-np-expiry" class="form-input" type="date" aria-label="到期日（可空）" />
+        <select id="regm-np-discount" class="form-select" aria-label="折扣碼"></select>
+        <button id="regm-np-create" type="button" class="bke-btn bke-btn-pri">建立方案</button>
       </div>`;
   return `
       <div class="regm-newpkg">
         <select id="regm-np-type" class="form-select"><option value="1on1">一對一</option><option value="1on2">一對二</option></select>
         <input id="regm-np-total" class="form-input" type="number" min="1" placeholder="堂數" />
         <input id="regm-np-unit" class="form-input" type="number" min="0" placeholder="每堂單價（可空）" />
-        <input id="regm-np-expiry" class="form-input" type="date" />
-        <select id="regm-np-discount" class="form-select"></select>
+        <input id="regm-np-expiry" class="form-input" type="date" aria-label="到期日（可空）" />
+        <select id="regm-np-discount" class="form-select bke-wide" aria-label="折扣碼"></select>
         <div id="regm-np-calc" class="regm-sub" style="grid-column:1/-1;"></div>
-        <button id="regm-np-create" class="btn-primary">建立方案</button>
+        <button id="regm-np-create" type="button" class="bke-btn bke-btn-pri">建立方案</button>
       </div>`;
 }
 function bindRegmNewPkgForm(onCreated) {
@@ -1544,12 +1544,18 @@ function bindRegmPlanForm(onCreated) {
         else {   // 沒有啟用中的套裝了 → 整個重畫成舊表單（保留「＋ 新增方案」展開狀態）
           const boxOpen = document.getElementById('regm-np-box') && !$('regm-np-box').classList.contains('hidden');
           renderRegmPicked();
-          if (boxOpen) $('regm-np-box').classList.remove('hidden');
+          if (boxOpen) openRegmNewPkg(true);
           return;
         }
       } else toast(`建立失敗：${e.message}`, 'error');
     } finally { const b = document.getElementById('regm-np-create'); if (b) b.disabled = false; }
   };
+}
+
+/** 展開／收合「新增方案」那一行。 */
+function openRegmNewPkg(open) {
+  $('regm-np-box').classList.toggle('hidden', !open);
+  $('regm-np-toggle').setAttribute('aria-expanded', String(open));
 }
 
 function renderRegmPicked() {
@@ -1567,43 +1573,43 @@ function renderRegmPicked() {
     return `<option value="${p.id}"${pkgLocked(p) ? ' disabled' : ''}>${PKG_TYPE[p.session_type] || escapeHtml(p.session_type)}・剩 ${escapeHtml(String(p.remaining_sessions))}/${escapeHtml(String(p.total_sessions))}・${unit}${p.expires_at ? '・到期 ' + escapeHtml(p.expires_at) : ''}${pkgLocked(p) ? '・' + PKG_LOCKED_NOTE : ''}${p.source === 'online' ? '・線上單堂' : ''}</option>`;
   }).join('');
   picked.innerHTML = `
-    <div class="regm-pkg-head">
-      <label class="regm-label">選擇方案</label>
-      <button id="regm-np-toggle" class="btn-secondary btn-sm" type="button">＋ 新增方案</button>
-    </div>
-    <div id="regm-np-box" class="hidden">${regmNewPkgFormHtml()}</div>
+    <label class="regm-label" for="regm-pkg">選擇方案</label>
     <select id="regm-pkg" class="form-select">${opts}</select>
     ${regmPackages.some(pkgLocked) ? '<div class="regm-sub">同類型的方案從最早買的開始用，用完才能選下一筆。</div>' : ''}
+    <div class="bke-menu regm-menu">
+    <button type="button" id="regm-np-toggle" class="bke-item" aria-expanded="false" aria-controls="regm-np-box">新增方案<i class="bke-chev" aria-hidden="true"></i></button>
+    <div id="regm-np-box" class="bke-panel hidden">${regmNewPkgFormHtml()}</div>
     <label class="regm-check"><input id="regm-rec-on" type="checkbox" /> 開啟循環</label>
-    <div id="regm-rec" class="regm-rec hidden">
+    <div id="regm-rec" class="bke-panel regm-rec hidden">
       <div class="regm-rec-row">
-        <select id="regm-freq" class="form-select">
+        <select id="regm-freq" class="form-select regm-rec-all" aria-label="多久一次">
           <option value="daily">每天</option><option value="weekly" selected>每週</option>
           <option value="monthly">每月</option><option value="yearly">每年</option><option value="custom">自訂</option>
         </select>
       </div>
       <div id="regm-custom" class="regm-rec-row hidden">
-        <span>每</span><input id="regm-interval" class="form-input regm-num" type="number" min="1" value="1" />
-        <select id="regm-unit" class="form-select"><option value="weekly">週</option><option value="daily">天</option><option value="monthly">月</option><option value="yearly">年</option></select>
+        <span>每</span><input id="regm-interval" class="form-input" aria-label="間隔" type="number" min="1" value="1" />
+        <select id="regm-unit" class="form-select" aria-label="間隔單位"><option value="weekly">週</option><option value="daily">天</option><option value="monthly">月</option><option value="yearly">年</option></select>
       </div>
       <div id="regm-weekdays" class="regm-weekdays hidden"></div>
       <div class="regm-rec-row">
         <label class="regm-radio"><input type="radio" name="regm-end" value="count" checked /> 共</label>
-        <input id="regm-count" class="form-input regm-num" type="number" min="1" max="52" value="10" /> 次
+        <input id="regm-count" class="form-input" aria-label="共幾次" type="number" min="1" max="52" value="10" /><span>次</span>
         <label class="regm-radio"><input type="radio" name="regm-end" value="date" /> 到</label>
-        <input id="regm-enddate" class="form-input" type="date" disabled />
+        <input id="regm-enddate" class="form-input regm-rec-rest" aria-label="到哪一天" type="date" disabled />
       </div>
     </div>
+    </div>
     <div id="regm-preview" class="regm-preview"></div>
-    <div class="regm-actions">
-      <button id="regm-preview-btn" class="btn-secondary">預覽</button>
-      <button id="regm-submit" class="btn-primary">確認登錄</button>
+    <div class="bke-grid">
+      <button type="button" id="regm-preview-btn" class="bke-btn">預覽</button>
+      <button type="button" id="regm-submit" class="bke-btn bke-btn-pri">確認登錄</button>
     </div>`;
   const sel = $('regm-pkg');
   if (regmPackageId && regmPackages.some(p => p.id === regmPackageId)) sel.value = String(regmPackageId);
   sel.onchange = () => { regmPackageId = Number(sel.value); renderRegmMate(regmPackages.find(p => p.id === regmPackageId)); };
   regmPackageId = Number(sel.value);
-  $('regm-np-toggle').onclick = () => $('regm-np-box').classList.toggle('hidden');
+  $('regm-np-toggle').onclick = () => openRegmNewPkg($('regm-np-box').classList.contains('hidden'));
   bindRegmNewPkgForm((pkg) => loadRegmPackages(pkg));
   // 週幾勾選（預設循環起始日的星期）
   const wdWrap = $('regm-weekdays');
