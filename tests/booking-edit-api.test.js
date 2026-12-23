@@ -110,9 +110,9 @@ const sF2=await req('PATCH',`/api/coach/bookings/${s1}/reschedule-series`,{token
 const sN1=await req('POST',`/api/coach/bookings/${s1}/reschedule-series/preview`,{body:{startAt:far(5,16)}});
 const sN2=await req('PATCH',`/api/coach/bookings/${s1}/reschedule-series`,{body:{startAt:far(5,16)}});
 expect('整串改期：他教練 403、未登入 401（預覽與套用）',()=>assert.deepEqual([sF1,sF2,sN1,sN2].map(r=>r.status),[403,403,401,401]));
-const sC=await req('PATCH',`/api/coach/bookings/${s1}/reschedule-series`,{token,body:{startAt:far(5,16),fromStartAt:far(4,14)}});
-expect('整串改期：清單上的原時間已經不對 → 409 series_changed',()=>{ assert.equal(sC.status,409); assert.equal(sC.data.error,'series_changed'); });
-const sp=await req('PATCH',`/api/coach/bookings/${s1}/reschedule-series`,{token,body:{startAt:far(5,16),fromStartAt:pv.data.from}});
+const sC=await req('PATCH',`/api/coach/bookings/${s1}/reschedule-series`,{token,body:{startAt:far(5,16),basis:'x'}});
+expect('整串改期：清單已經過期 → 409 series_changed',()=>{ assert.equal(sC.status,409); assert.equal(sC.data.error,'series_changed'); });
+const sp=await req('PATCH',`/api/coach/bookings/${s1}/reschedule-series`,{token,body:{startAt:far(5,16),basis:pv.data.basis}});
 await new Promise(r=>setTimeout(r,300)); // 日曆更新在回應之後逐筆做
 expect('整串改期 → 200、改了的有新時間、撞期的留原時間',()=>{
   assert.equal(sp.status,200); assert.deepEqual(sp.data.moved,[s1,s3]); assert.deepEqual(sp.data.stays.map(x=>x.id),[s2]);

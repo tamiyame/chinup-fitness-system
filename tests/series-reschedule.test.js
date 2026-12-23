@@ -98,14 +98,26 @@ expect('同一天兩堂、時間統一後會疊在一起 → 先的改、後的�
 });
 expect('預覽：回姓名與每堂去處，不寫入、不通知', () => {
   reset(); const a=mk(at(3,14)), b=mk(at(10,14));
-  assert.deepEqual(pre(a,at(5,16)),{ memberName:'林小安', from:at(3,14), moves:[{id:a,from:at(3,14),to:at(5,16)},{id:b,from:at(10,14),to:at(12,16)}], stays:[] });
+  const { basis, ...p }=pre(a,at(5,16)); assert.equal(typeof basis,'string');
+  assert.deepEqual(p,{ memberName:'林小安', moves:[{id:a,from:at(3,14),to:at(5,16)},{id:b,from:at(10,14),to:at(12,16)}], stays:[] });
   assert.deepEqual([a,b].map(start),[at(3,14),at(10,14)]); assert.deepEqual(notes(m1,'booking_series_rescheduled'),[]);
 });
-expect('看清單時點開的那堂在 14:00、確認前它被移走 → 409 series_changed，整串不動', () => {
-  reset(); const a=mk(at(3,14)), b=mk(at(10,14)); const p=pre(a,at(5,16)); assert.equal(p.from,at(3,14));
-  db.prepare('UPDATE bookings SET start_at=?, end_at=? WHERE id=?').run(at(4,14),at(4,15),a);
-  assert.throws(()=>go(a,at(5,16),{expectedFrom:p.from}),/series_changed/); assert.deepEqual([a,b].map(start),[at(4,14),at(10,14)]);
-  assert.deepEqual(go(a,at(5,16),{expectedFrom:at(4,14)}).moved,[a,b]);
+expect('看清單後整串有變動 → 409 series_changed，一堂都不動', () => {
+  const mv=(id,to)=>db.prepare('UPDATE bookings SET start_at=?, end_at=? WHERE id=?').run(to,plus1(to),id);
+  for (const change of [(a)=>mv(a,at(4,14)), (a,b)=>mv(b,at(11,14)), (a,b)=>db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b)]) {
+    reset(); const a=mk(at(3,14)), b=mk(at(10,14)); const { basis }=pre(a,at(5,16)); change(a,b); const now=[a,b].map(start);
+    assert.throws(()=>go(a,at(5,16),{basis}),/series_changed/); assert.deepEqual([a,b].map(start),now);
+  }
+});
+expect('同一個確認送兩次 → 第二次擋下，不會移兩次（點開已上過的、或撞期沒動的那堂也一樣）', () => {
+  reset(); const past=mk('2020-01-07T14:00:00'), a=mk(at(3,14)); const p=pre(past,'2020-01-08T16:00:00');
+  go(past,'2020-01-08T16:00:00',{basis:p.basis}); assert.throws(()=>go(past,'2020-01-08T16:00:00',{basis:p.basis}),/series_changed/); assert.equal(start(a),at(4,16));
+  reset(); const c=mk(at(3,14)), d=mk(at(10,14)); mk(at(5,16),{group:null,member:m2}); const q=pre(c,at(5,16));
+  assert.deepEqual(go(c,at(5,16),{basis:q.basis}).moved,[d]); assert.throws(()=>go(c,at(5,16),{basis:q.basis}),/series_changed/); assert.equal(start(d),at(12,16));
+});
+expect('看清單後新時段才被別人訂走 → 不擋，那堂留下、其他照改', () => {
+  reset(); const a=mk(at(3,14)), b=mk(at(10,14)); const { basis }=pre(a,at(5,16)); mk(at(12,16),{group:null,member:m2});
+  const r=go(a,at(5,16),{basis}); assert.deepEqual(r.moved,[a]); assert.deepEqual(r.stays.map(x=>[x.id,x.reason]),[[b,'conflict']]);
 });
 expect('改掉的標成未同步（gcal_event_id 清空），留下的不動', () => {
   reset(); const a=mk(at(3,14),{ev:'ev-a'}), b=mk(at(10,14),{ev:'ev-b'}); mk(at(12,16),{group:null,member:m2});

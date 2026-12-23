@@ -249,6 +249,11 @@ expect('還沒同步出去的預約 → Google 的舊時間不能蓋回來、不
   assert.equal(notifCount('booking_rescheduled', memberId), pendNotifs);
   assert.equal(__mockCalls.length, 0);
 });
+const bPastPend = mkBooking('2020-06-01T16:00:00');
+db.prepare('UPDATE bookings SET gcal_event_id = NULL WHERE id = ?').run(bPastPend);
+reset();
+await processEvent(evOf(bPastPend, '2020-06-01T17:00:00+08:00', '2020-06-01T18:00:00+08:00'), CAL);
+expect('上過的堂次沒有補送接手 → 標記是空的也照樣跟著 Google 的拖動', () => assert.equal(getB(bPastPend).start_at, '2020-06-01T17:00:00'));
 for (const [name, call, fn] of [['syncBookingUpdate', syncBookingUpdate, 'updateEvent'], ['syncBookingCreate', syncBookingCreate, 'insertEvent']]) {
   const bFly = mkBooking(name === 'syncBookingUpdate' ? '2032-06-02T16:00:00' : '2032-06-03T16:00:00');
   db.prepare('UPDATE bookings SET gcal_event_id = NULL WHERE id = ?').run(bFly);

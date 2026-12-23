@@ -1209,7 +1209,7 @@ function renderBkResched(startAt = bkeditBooking.start_at) {
   };
 }
 
-const SERIES_ERR = { forbidden: '無權限', invalid_start_at: '時間格式錯', already_cancelled: '預約已取消', booking_not_found: '查無此預約', not_recurring: '這筆不是連續預約', nothing_to_move: '沒有可以改期的堂次', series_changed: '這堂剛剛被改過時間，請返回重看一次清單' };
+const SERIES_ERR = { forbidden: '無權限', invalid_start_at: '時間格式錯', already_cancelled: '預約已取消', booking_not_found: '查無此預約', not_recurring: '這筆不是連續預約', nothing_to_move: '沒有可以改期的堂次', series_changed: '這串預約剛剛有變動，請返回重看一次清單' };
 
 // 連續預約改期：先列出每一堂會改到哪、哪幾堂撞期留下，按「確定全部改期」才真的改。
 async function openSeriesConfirm(startAt, btn) {
@@ -1229,7 +1229,7 @@ async function openSeriesConfirm(startAt, btn) {
   go.onclick = async () => {
     go.disabled = back.disabled = true;
     try {
-      const r = await api(`/api/coach/bookings/${b.id}/reschedule-series`, { method: 'PATCH', body: { startAt, fromStartAt: plan.from } });
+      const r = await api(`/api/coach/bookings/${b.id}/reschedule-series`, { method: 'PATCH', body: { startAt, basis: plan.basis } });
       toast(seriesDoneText(r), 'success'); if (bkeditBooking === b) bkeditClose(); renderRegister();
     } catch (e) {
       go.disabled = back.disabled = false;

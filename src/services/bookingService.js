@@ -739,7 +739,7 @@ const dayFromNumber = (n) => new Date(n * DAY_MS).toISOString().slice(0, 10);
 /** 算出整串（同串、同教練、同主客人、還沒上的）各堂的去處，不寫入。
  *  位移以點開的那堂為準：日期移同樣天數、時間統一成新的。留下的 reason：
  *  conflict＝新時段教練已有預約、past＝新時間已經過了、same＝本來就在新時間。 */
-function planSeries({ bookingId, newStartAt, actorUserId, isAdmin, expectedFrom = null }) {
+function planSeries({ bookingId, newStartAt, actorUserId, isAdmin, basis = null }) {
   if (typeof newStartAt !== 'string' || !START_AT_RE.test(newStartAt)) throw new ApiError(400, 'invalid_start_at');
   const [newDate, newTime] = newStartAt.split('T');
   const newDay = dayNumber(newDate);
@@ -750,12 +750,13 @@ function planSeries({ bookingId, newStartAt, actorUserId, isAdmin, expectedFrom 
   const coach = getCoachStmt.get(b.coach_id);
   if (!isAdmin && (!coach || coach.user_id !== actorUserId)) throw new ApiError(403, 'forbidden');
   if (!b.recurring_group_id) throw new ApiError(409, 'not_recurring');
-  // 看清單後這堂又被移動 → 位移會跟清單不同，不能照做
-  if (expectedFrom != null && expectedFrom !== b.start_at) throw new ApiError(409, 'series_changed');
 
   const now = nowLocal();
   const shift = newDay - dayNumber(b.start_at.slice(0, 10));
   const rows = seriesUpcoming.all(b.recurring_group_id, b.coach_id, b.member_id, now);
+  // 清單的依據：點開的那堂＋整串各堂的原時間。看清單後有變動（含同一個確認送兩次）→ 結果會跟清單不同，不能照做
+  const currentBasis = [b, ...rows].map((r) => `${r.id}@${r.start_at}`).join(',');
+  if (basis != null && basis !== currentBasis) throw new ApiError(409, 'series_changed');
   const items = rows.map((r) => ({ row: r, to: `${dayFromNumber(dayNumber(r.start_at.slice(0, 10)) + shift)}T${newTime}` }));
   const reasons = new Map(); // id → 留下的原因
   for (const { row, to } of items) {
@@ -775,7 +776,7 @@ function planSeries({ bookingId, newStartAt, actorUserId, isAdmin, expectedFrom 
     }
   }
   return {
-    coach, shift, from: b.start_at,
+    coach, shift, basis: currentBasis,
     moving: items.filter(({ row }) => !reasons.has(row.id)),
     stays: items.filter(({ row }) => reasons.has(row.id))
       .map(({ row, to }) => ({ id: row.id, from: row.start_at, to, reason: reasons.get(row.id) })),
@@ -786,14 +787,14 @@ function planSeries({ bookingId, newStartAt, actorUserId, isAdmin, expectedFrom 
 /** 整串改期的確認清單：哪些會改、哪些留在原時間。不寫入。 */
 export function previewSeriesReschedule({ bookingId, newStartAt, actorUserId, isAdmin = false }) {
   const p = planSeries({ bookingId, newStartAt, actorUserId, isAdmin });
-  return { memberName: p.memberName, from: p.from, moves: p.moving.map(({ row, to }) => ({ id: row.id, from: row.start_at, to })), stays: p.stays };
+  return { memberName: p.memberName, basis: p.basis, moves: p.moving.map(({ row, to }) => ({ id: row.id, from: row.start_at, to })), stays: p.stays };
 }
 
 /** 整串改期：在交易裡重算一次再寫入（看清單後才被訂走的時段會留下）。客人、同行、教練各一則總結。
- *  expectedFrom：預覽回的 from；點開的那堂之後又被移動就擋下（series_changed），請使用者重看清單。 */
-export function rescheduleSeries({ bookingId, newStartAt, actorUserId, isAdmin = false, expectedFrom = null }) {
+ *  basis：預覽回的依據；之後整串有變動就擋下（series_changed），請使用者重看清單。 */
+export function rescheduleSeries({ bookingId, newStartAt, actorUserId, isAdmin = false, basis = null }) {
   return tx(() => {
-    const { coach, shift, moving, stays } = planSeries({ bookingId, newStartAt, actorUserId, isAdmin, expectedFrom });
+    const { coach, shift, moving, stays } = planSeries({ bookingId, newStartAt, actorUserId, isAdmin, basis });
     if (!moving.length) throw new ApiError(409, 'nothing_to_move', { stays });
     // 往後移由晚到早、往前移由早到晚：前面的還沒讓位前不會撞到唯一索引
     for (const { row, to } of (shift > 0 ? [...moving].reverse() : moving)) moveSeriesRow.run(to, addMinutes(to, 60), row.id);
