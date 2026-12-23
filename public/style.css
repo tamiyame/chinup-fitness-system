@@ -1248,6 +1248,8 @@ details.session-row summary:hover { background: #f8faf9; }
 .bke-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;}
 .bke-sub{font-size:13px;font-weight:600;margin:8px 0 4px;}
 .bke-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;}
+/* 取消預約、取消全部預約、確認改期：沒搭配 .btn，內距要自己給（跟旁邊的 .btn-secondary 對齊） */
+.bke-actions .btn-danger,#bke-resched-go{padding:8px 17px;min-height:40px;}
 /* 高度停在第 8 列的一半：超過時看得出還能往下捲 */
 .bke-series{list-style:none;margin:0;padding:0;max-height:calc(7.5 * 1.8em);overflow-y:auto;font-size:13px;line-height:1.8;font-variant-numeric:tabular-nums;border-top:1px solid var(--line);border-bottom:1px solid var(--line);}
 .bke-series-stay{color:#b45309;}
